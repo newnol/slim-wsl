@@ -42,14 +42,57 @@ fn profile(name: &str) -> Option<&'static [&'static str]> {
     PROFILES.iter().find(|(n, _)| *n == name).map(|(_, p)| *p)
 }
 
-fn is_installed(pkg: &str) -> bool {
-    Command::new("/usr/bin/dpkg-query")
-        .args(["-W", "-f=${Status}", pkg])
-        .output()
-        .map_or(false, |o| {
-            o.status.success()
-                && String::from_utf8_lossy(&o.stdout).contains("install ok installed")
+fn parse_packages(text: &str, arch: &str) -> BTreeSet<String> {
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            let name = fields.next()?;
+            let platform = fields.next()?;
+            let status = fields.next()?;
+            ((platform == arch || platform == "all") && status.ends_with(" ok installed"))
+                .then(|| name.to_owned())
         })
+        .collect()
+}
+
+fn installed() -> Result<BTreeSet<String>, String> {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "amd64",
+        _ => return Err("Unsupported architecture".into()),
+    };
+    let out = Command::new("/usr/bin/dpkg-query")
+        .args(["-W", "-f=${Package}\\t${Architecture}\\t${Status}\\n"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err("Could not read dpkg database".into());
+    }
+    Ok(parse_packages(&String::from_utf8_lossy(&out.stdout), arch))
+}
+
+pub fn list() -> Result<(), String> {
+    let present = installed()?;
+    println!(">>>_ Slim profiles  /  by newnol\n");
+    for (name, packages) in PROFILES {
+        let missing: Vec<_> = packages
+            .iter()
+            .copied()
+            .filter(|p| !present.contains(*p))
+            .collect();
+        let status = if missing.is_empty() {
+            "ready".to_owned()
+        } else {
+            format!("missing: {}", missing.join(", "))
+        };
+        println!(
+            "  {name:8} {:>2}/{}  {status}",
+            packages.len() - missing.len(),
+            packages.len()
+        );
+    }
+    println!("\nPreview: slim install <profile>");
+    Ok(())
 }
 
 /// Splits argv into `(apply, profiles)`; `Ok(None)` means help was requested.
@@ -85,7 +128,11 @@ pub fn install(args: &[String]) -> Result<(), String> {
             None => return Err(format!("unknown profile: {name}\n{HELP}")),
         }
     }
-    let missing: Vec<&str> = packages.into_iter().filter(|p| !is_installed(p)).collect();
+    let present = installed()?;
+    let missing: Vec<&str> = packages
+        .into_iter()
+        .filter(|p| !present.contains(*p))
+        .collect();
     if missing.is_empty() {
         println!("nothing to do: {}", names.join(","));
         return Ok(());
@@ -119,6 +166,14 @@ mod tests {
         items.iter().map(|s| s.to_string()).collect()
     }
 
+    #[test]
+    fn package_states() {
+        let records="a\tamd64\tinstall ok installed\nb\tall\thold ok installed\nc\tarm64\tinstall ok installed\nd\tall\tdeinstall ok config-files\ne\tall\tinstall reinstreq installed";
+        assert_eq!(
+            parse_packages(records, "amd64"),
+            BTreeSet::from(["a".to_owned(), "b".to_owned()])
+        );
+    }
     #[test]
     fn dry_run_is_the_default() {
         assert_eq!(parse(&args(&["dev"])), Ok(Some((false, args(&["dev"])))));

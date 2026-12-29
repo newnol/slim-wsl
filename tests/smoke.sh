@@ -8,6 +8,7 @@ grep -Fxq "defaultName=Slim-$2" "$root/etc/wsl-distribution.conf"
 test -x "$root/usr/local/sbin/slim-first-boot"
 test "$root/usr/local/bin/slim" -ef "$root/usr/local/sbin/slim-first-boot"
 chroot "$root" /usr/local/bin/slim info | grep -F "($2)"
+chroot "$root" /usr/local/bin/slim list | grep 'rust'
 chroot "$root" /usr/local/bin/slim install rust --dry-run
 chroot "$root" /usr/local/bin/slim clean | grep 'Preview only'
 if chroot "$root" /usr/local/bin/slim install invalid --apply; then exit 1; fi

@@ -1,6 +1,6 @@
 param(
     [ValidateSet('Core','Dev','AI')] [string]$Edition = 'Core',
-    [string]$Tag = 'v0.2.0',
+    [string]$Tag = 'v0.3.0',
     [switch]$DownloadOnly
 )
 $ErrorActionPreference = 'Stop'

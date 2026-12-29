@@ -15,14 +15,14 @@
 Use Windows PowerShell with WSL 2 and WSL package **2.4.4 or newer** (`wsl --version`). Run `wsl --update` if necessary. The following command runs the pinned installer with live download speed, progress and elapsed time, selects your native architecture, and checks the image against the release SHA256SUMS. Review the script before running it.
 
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/newnol/slim-wsl/installer-0.3.0/install.ps1)))
+& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/newnol/slim-wsl/v0.3.0/install.ps1)))
 ```
 
 Use **↑ / ↓** and **Enter**, or press **1** for Core, **2** for Dev or **3** for AI. Press **Q** to cancel. After installation, run `wsl -d Slim-Core`, `wsl -d Slim-Dev` or `wsl -d Slim-AI` to create your Linux account. No existing distribution is removed.
 
 To skip the menu, append `-Edition Core`, `-Edition Dev` or `-Edition AI`. Redirected sessions and `-DownloadOnly` default to Core unless an edition is specified.
 
-Prefer a manual install? Download the `.wsl` file for your edition and CPU (`amd64` for Intel/AMD or `arm64` for Windows on Arm). Compare `Get-FileHash .\Slim-Core-0.2.0-amd64.wsl` with `SHA256SUMS`, then double-click the image. Checksums detect corrupted downloads, not a compromised release account.
+Prefer a manual install? Download the `.wsl` file for your edition and CPU (`amd64` for Intel/AMD or `arm64` for Windows on Arm). Compare `Get-FileHash .\Slim-Core-0.3.0-amd64.wsl` with `SHA256SUMS`, then double-click the image. Checksums detect corrupted downloads, not a compromised release account.
 
 ## Choose an edition
 
@@ -36,6 +36,22 @@ Prefer a manual install? Download the `.wsl` file for your edition and CPU (`amd
 
 *Rendered from a terminal session inside the Core 0.1.0 root filesystem, with a custom prompt.*
 
+## Inside Slim WSL
+
+Starting with v0.3.0, every edition includes a native Rust CLI and a first-boot wizard. The CLI uses the standard library only. There is no background service.
+
+```bash
+slim info                 # edition, kernel, architecture and package count
+slim doctor               # five read-only checks; no network requests
+slim list                 # packages missing from each profile
+slim install rust git     # preview changes without sudo
+slim install rust git --apply
+slim update               # preview apt-get update and upgrade --no-remove
+slim clean                # preview apt-get clean (cached archives only)
+```
+
+Profiles: **dev**, **ai**, **git**, **python**, **node**, **rust**, **go**. Adding tools does not change the image edition. Only `--apply` runs package changes. A preview shows direct packages, not the full dependency tree. Older installs do not acquire this CLI via APT. Keep your existing distro; use a distinct name when testing a new image.
+
 ## Defaults and updates
 
 - `systemd`, `/etc/fstab` processing and Windows PATH injection are off. Drive mounts, Windows interop and WSL-managed DNS are on. This is **not** a sandbox.
@@ -44,10 +60,12 @@ Prefer a manual install? Download the `.wsl` file for your edition and CPU (`amd
 
 ## Build and release
 
-On a clean Debian 13 amd64 or arm64 host with `sudo`, Python 3, `mmdebstrap`, `debian-archive-keyring` and `ca-certificates` installed:
+On a clean Debian 13 amd64 or arm64 host with Rust 1.85+, Cargo, a C linker, `sudo`, Python 3, `mmdebstrap`, `debian-archive-keyring` and `ca-certificates` installed:
 
 ```bash
 export EDITION=Core VERSION=local
+cargo test --locked --offline
+cargo build --release --locked --offline
 sudo env EDITION="$EDITION" bash bootstrap.sh
 python3 package.py
 sudo bash tests/smoke.sh "dist/Slim-$EDITION-$VERSION-$(dpkg --print-architecture).wsl" "$EDITION"

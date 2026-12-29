@@ -12,6 +12,7 @@ const HELP: &str = ">>>_  Slim WSL  /  by newnol
 
   slim info               Image, architecture, kernel and installed packages
   slim doctor             Read-only environment checks
+  slim list               Show profile readiness and missing packages
   slim install PROFILE    Preview missing packages (add --apply to install)
   slim update             Preview APT refresh and upgrade (add --apply to run)
   slim clean              Preview APT archive cleanup (add --apply to run)
@@ -65,6 +66,7 @@ fn run(args: &[String]) -> Result<(), String> {
         "--version" | "-V" => println!("slim {}", env!("CARGO_PKG_VERSION")),
         "info" => info::show(),
         "doctor" => return doctor::run(),
+        "list" => return profiles::list(),
         _ => return Err("Unknown command. See slim help".into()),
     }
     Ok(())
