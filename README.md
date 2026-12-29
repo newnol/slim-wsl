@@ -8,10 +8,10 @@
 
 ## Install
 
-Use Windows PowerShell with WSL 2 and WSL package **2.4.4 or newer** (`wsl --version`). Run `wsl --update` if necessary. The following command runs the linked installer from the release tag, selects your native architecture, and checks the image against the release SHA256SUMS. Review the script before running it.
+Use Windows PowerShell with WSL 2 and WSL package **2.4.4 or newer** (`wsl --version`). Run `wsl --update` if necessary. The following command runs the pinned installer with live download speed, progress and elapsed time, selects your native architecture, and checks the image against the release SHA256SUMS. Review the script before running it.
 
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/newnol/slim-wsl/v0.2.0/install.ps1))) -Edition Core
+& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/newnol/slim-wsl/installer-0.2.1/install.ps1))) -Edition Core
 ```
 
 Run `wsl -d Slim-Core` to choose a Linux username and password. Change `Core` to `Dev` or `AI` in both commands for a different edition. No existing distribution is removed.
