@@ -1,0 +1,87 @@
+#![forbid(unsafe_code)]
+mod doctor;
+mod info;
+mod profiles;
+mod setup;
+use std::{
+    env,
+    process::{Command, ExitCode},
+};
+
+const HELP: &str = ">>>_  Slim WSL  /  by newnol
+
+  slim info               Image, architecture, kernel and installed packages
+  slim doctor             Read-only environment checks
+  slim install PROFILE    Preview missing packages (add --apply to install)
+  slim update             Preview APT refresh and upgrade (add --apply to run)
+  slim clean              Preview APT archive cleanup (add --apply to run)
+
+  Profiles: dev  ai  python  node  git  rust  go
+  Example: slim install git python --apply";
+
+fn apt(args: &[&str]) -> Result<(), String> {
+    let status = Command::new("/usr/bin/sudo")
+        .arg("/usr/bin/apt-get")
+        .args(args)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("apt-get {} failed: {status}", args[0]))
+    }
+}
+fn run(args: &[String]) -> Result<(), String> {
+    let Some((cmd, rest)) = args.split_first() else {
+        println!("{HELP}");
+        return Ok(());
+    };
+    match cmd.as_str() {
+        "install" => return profiles::install(rest),
+        "update" | "clean" => {
+            let apply = match rest {
+                [] => false,
+                [flag] if flag == "--dry-run" => false,
+                [flag] if flag == "--apply" => true,
+                _ => return Err(format!("usage: slim {cmd} [--apply|--dry-run]")),
+            };
+            let plan: &[&[&str]] = if cmd == "clean" {
+                &[&["clean"]]
+            } else {
+                &[&["update"], &["upgrade", "--no-remove"]]
+            };
+            for step in plan {
+                println!("sudo apt-get {}", step.join(" "));
+                if apply {
+                    apt(step)?
+                }
+            }
+            if !apply {
+                println!("Preview only. Run slim {cmd} --apply to proceed.")
+            }
+        }
+        _ if !rest.is_empty() => return Err("Unexpected arguments. See slim help".into()),
+        "help" | "--help" | "-h" => println!("{HELP}"),
+        "--version" | "-V" => println!("slim {}", env!("CARGO_PKG_VERSION")),
+        "info" => info::show(),
+        "doctor" => return doctor::run(),
+        _ => return Err("Unknown command. See slim help".into()),
+    }
+    Ok(())
+}
+fn main() -> ExitCode {
+    let result = if env::args_os().next().as_deref()
+        == Some(std::ffi::OsStr::new("/usr/local/sbin/slim-first-boot"))
+    {
+        setup::run()
+    } else {
+        run(&env::args().skip(1).collect::<Vec<_>>())
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("slim: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

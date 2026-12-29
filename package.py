@@ -42,7 +42,8 @@ defaultName=Slim-Core
 icon=/usr/local/share/slim.ico
 ''',
 'usr/local/share/slim.ico': icon(),
-'usr/local/sbin/slim-first-boot': Path('first-boot').read_bytes(),
+'usr/local/bin/slim': Path('target/release/slim').read_bytes(),
+'etc/slim-release': f'EDITION={edition}\nVERSION={version}\n'.encode(),
 'etc/apt/sources.list': b'''deb https://deb.debian.org/debian trixie main
 deb https://deb.debian.org/debian trixie-updates main
 deb https://deb.debian.org/debian-security trixie-security main
@@ -52,7 +53,7 @@ deb https://deb.debian.org/debian-security trixie-security main
 'etc/motd': b'Slim Core 0.1.0 | Debian 13 | WSL2\n',
 }
 exclude={'etc/hosts','etc/hostname','etc/resolv.conf','etc/machine-id','var/lib/dbus/machine-id','var/lib/systemd/random-seed'}
-for key in ('etc/motd','etc/wsl-distribution.conf','usr/local/sbin/slim-first-boot'):
+for key in ('etc/motd','etc/wsl-distribution.conf'):
     files[key] = files[key].replace(b'Core',edition.encode()).replace(b'0.1.0',version.encode())
 out = Path(f'dist/{name}.wsl')
 out.parent.mkdir(exist_ok=True)
@@ -81,7 +82,12 @@ with tarfile.open(f'work/{edition}-{arch}.tar') as src, tarfile.open(out.with_su
         else: dst.addfile(t)
     for n,data in files.items():
         t=tarfile.TarInfo('./'+n); t.size=len(data); t.mtime=int(time.time())
-        t.mode=0o755 if n.endswith('first-boot') else 0o644
+        t.mode=0o755 if n=='usr/local/bin/slim' else 0o644
         dst.addfile(t,io.BytesIO(data))
+    alias = tarfile.TarInfo('./usr/local/sbin/slim-first-boot')
+    alias.type = tarfile.LNKTYPE
+    alias.linkname = './usr/local/bin/slim'
+    alias.mode = 0o755
+    dst.addfile(alias)
 out.with_suffix('.tmp').replace(out)
 print(out, hashlib.file_digest(out.open('rb'),'sha256').hexdigest())

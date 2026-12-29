@@ -20,9 +20,14 @@ jobs:
     env:
       EDITION: ${{ matrix.edition }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Test and compile Rust CLI
+        run: |
+          cargo test --locked --offline
+          cargo build --release --locked --offline
+          test "$(stat -c %s target/release/slim)" -le 1048576
       - name: Select version
         run: |
           version=weekly-$GITHUB_RUN_ID
@@ -42,7 +47,7 @@ jobs:
         run: |
           python3 package.py
           sudo bash tests/smoke.sh dist/*.wsl "$EDITION"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.edition }}-${{ matrix.runner }}
           path: dist/*
@@ -55,7 +60,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
