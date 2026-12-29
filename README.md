@@ -6,15 +6,21 @@
 
 [Download images](https://github.com/newnol/slim-wsl/releases) · [Inspect the installer](install.ps1) · [Benchmarks](BENCHMARKS.md) · [Report an issue](https://github.com/newnol/slim-wsl/issues)
 
-## Install
+## Install · by newnol
+
+[![Animated installer demo: choose Core, Dev or AI, download and verify the image](assets/installer.gif)](https://raw.githubusercontent.com/newnol/slim-wsl/main/assets/installer.mp4)
+
+[Watch the 12-second MP4](https://raw.githubusercontent.com/newnol/slim-wsl/main/assets/installer.mp4) · [Render the demo](tools/demo.py) · Illustrative animation, not a timed installation.
 
 Use Windows PowerShell with WSL 2 and WSL package **2.4.4 or newer** (`wsl --version`). Run `wsl --update` if necessary. The following command runs the pinned installer with live download speed, progress and elapsed time, selects your native architecture, and checks the image against the release SHA256SUMS. Review the script before running it.
 
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/newnol/slim-wsl/installer-0.2.1/install.ps1))) -Edition Core
+& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/newnol/slim-wsl/installer-0.3.0/install.ps1)))
 ```
 
-Run `wsl -d Slim-Core` to choose a Linux username and password. Change `Core` to `Dev` or `AI` in both commands for a different edition. No existing distribution is removed.
+Use **↑ / ↓** and **Enter**, or press **1** for Core, **2** for Dev or **3** for AI. Press **Q** to cancel. After installation, run `wsl -d Slim-Core`, `wsl -d Slim-Dev` or `wsl -d Slim-AI` to create your Linux account. No existing distribution is removed.
+
+To skip the menu, append `-Edition Core`, `-Edition Dev` or `-Edition AI`. Redirected sessions and `-DownloadOnly` default to Core unless an edition is specified.
 
 Prefer a manual install? Download the `.wsl` file for your edition and CPU (`amd64` for Intel/AMD or `arm64` for Windows on Arm). Compare `Get-FileHash .\Slim-Core-0.2.0-amd64.wsl` with `SHA256SUMS`, then double-click the image. Checksums detect corrupted downloads, not a compromised release account.
 
