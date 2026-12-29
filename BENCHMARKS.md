@@ -6,6 +6,7 @@ Fresh, checksum-verified x64 images on one Windows 11 host (build 26200, WSL 3.0
 |---|---:|---:|---:|---:|---:|
 | Slim Core 0.1.0 | 63.2 | 166.9 | 1.7 | 994 | 816 |
 | Debian WSL 1.26.0.0 | 85.1 | 252.1 | 44.5 | 2423 | 778 |
+| Ubuntu 24.04.5 WSL | 371.0 | 1312.3 | 114.5 | 5324 | 891 |
 
 Slim Core used less disk and process memory than the official Debian image and restarted faster in this run. Debian's warm launch was slightly faster. The distributions ship different default services and packages.
 
@@ -26,4 +27,5 @@ RAM is the sum of process proportional set sizes from `/proc/*/smaps_rollup` fou
 ```text
 Core    PSS 1.7 1.7 1.8 1.8 1.7        restart 1111 1916 994 845 923     warm 785 1033 820 792 816
 Debian  PSS 44.1 44.1 44.5 44.5 45.2   restart 2423 2835 3183 2364 2331  warm 778 995 944 710 665
+Ubuntu  PSS 113.7 114.8 114.4 114.5 115.8  restart 5558 4564 4723 5549 5324  warm 1053 891 914 765 792
 ```
