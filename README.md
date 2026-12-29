@@ -36,6 +36,12 @@ Prefer a manual install? Download the `.wsl` file for your edition and CPU (`amd
 
 *Rendered from a terminal session inside the Core 0.1.0 root filesystem, with a custom prompt.*
 
+## Interactive setup (main branch, not in v0.3.0)
+
+Run `slim menu` or `slim setup` in a terminal of at least 72 columns by 20 rows. Move with the arrows or j/k. The right pane shows the language, purpose, source and an example. Press Space to toggle tools and stacks, Enter to review and y to install. Press q or Esc to exit. A plus marks an installed package or complete stack.
+
+APT packages are deduplicated. Zellij is downloaded separately from its official GitHub release, checked against a pinned SHA256 and installed at `~/.local/bin/zellij` without overwriting an existing file. The menu does not edit shell startup files. Run the displayed Bash hooks to activate Atuin or zoxide in the current session.
+
 ## Inside Slim WSL
 
 Starting with v0.3.0, every edition includes a native Rust CLI and a first-boot wizard. The CLI uses the standard library only. There is no background service.

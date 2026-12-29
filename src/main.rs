@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 mod doctor;
 mod info;
+mod menu;
 mod profiles;
 mod setup;
+mod zellij;
 use std::{
     env,
     process::{Command, ExitCode},
@@ -10,6 +12,7 @@ use std::{
 
 const HELP: &str = ">>>_  Slim WSL  /  by newnol
 
+  slim menu               Pick tools and stacks interactively (alias: setup)
   slim info               Image, architecture, kernel and installed packages
   slim doctor             Read-only environment checks
   slim list               Show profile readiness and missing packages
@@ -64,6 +67,7 @@ fn run(args: &[String]) -> Result<(), String> {
         _ if !rest.is_empty() => return Err("Unexpected arguments. See slim help".into()),
         "help" | "--help" | "-h" => println!("{HELP}"),
         "--version" | "-V" => println!("slim {}", env!("CARGO_PKG_VERSION")),
+        "menu" | "setup" => return menu::run(),
         "info" => info::show(),
         "doctor" => return doctor::run(),
         "list" => return profiles::list(),

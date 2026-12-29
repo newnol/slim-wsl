@@ -27,6 +27,7 @@ jobs:
         run: |
           cargo test --locked --offline
           cargo build --release --locked --offline
+          python3 tests/menu.py target/release/slim
           test "$(stat -c %s target/release/slim)" -le 1048576
       - name: Select version
         run: |

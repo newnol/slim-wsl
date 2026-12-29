@@ -38,7 +38,7 @@ const PROFILES: &[(&str, &[&str])] = &[
     ("git", &["git", "openssh-client"]),
 ];
 
-fn profile(name: &str) -> Option<&'static [&'static str]> {
+pub(crate) fn profile(name: &str) -> Option<&'static [&'static str]> {
     PROFILES.iter().find(|(n, _)| *n == name).map(|(_, p)| *p)
 }
 
@@ -55,7 +55,7 @@ fn parse_packages(text: &str, arch: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn installed() -> Result<BTreeSet<String>, String> {
+pub(crate) fn installed() -> Result<BTreeSet<String>, String> {
     let arch = match std::env::consts::ARCH {
         "aarch64" => "arm64",
         "x86_64" => "amd64",
@@ -145,10 +145,14 @@ pub fn install(args: &[String]) -> Result<(), String> {
         println!("dry run: rerun with --apply to install");
         return Ok(());
     }
+    apply_packages(&missing)
+}
+
+pub(crate) fn apply_packages(missing: &[&str]) -> Result<(), String> {
     super::apt(&["update"])?;
     let status = Command::new("/usr/bin/sudo")
         .args(["/usr/bin/apt-get", "install", "--no-remove"])
-        .args(&missing)
+        .args(missing)
         .status()
         .map_err(|e| format!("cannot run sudo: {e}"))?;
     if status.success() {
