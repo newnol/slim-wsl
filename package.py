@@ -1,5 +1,14 @@
 import io, os, struct, tarfile, time, hashlib, re
 from pathlib import Path
+import subprocess
+from urllib.parse import quote
+
+edition = os.getenv('EDITION', 'Core')
+arch = subprocess.check_output(['dpkg','--print-architecture'], text=True).strip()
+version = os.getenv('VERSION','local')
+if edition not in ('Core','Dev','AI') or arch not in ('amd64','arm64') or not re.fullmatch('[a-zA-Z0-9.-]+',version):
+    raise ValueError('Unsupported build parameters')
+name = f'Slim-{edition}-{version}-{arch}'
 
 # An original 32px terminal glyph, BGRA bottom-up Windows icon.
 def icon():
@@ -43,9 +52,11 @@ deb https://deb.debian.org/debian-security trixie-security main
 'etc/motd': b'Slim Core 0.1.0 | Debian 13 | WSL2\n',
 }
 exclude={'etc/hosts','etc/hostname','etc/resolv.conf','etc/machine-id','var/lib/dbus/machine-id','var/lib/systemd/random-seed'}
-out = Path('dist/Slim-Core-0.1.0-amd64.wsl')
+for key in ('etc/motd','etc/wsl-distribution.conf','usr/local/sbin/slim-first-boot'):
+    files[key] = files[key].replace(b'Core',edition.encode()).replace(b'0.1.0',version.encode())
+out = Path(f'dist/{name}.wsl')
 out.parent.mkdir(exist_ok=True)
-with tarfile.open('work/core.tar') as src, tarfile.open(out.with_suffix('.tmp'),'w:gz',compresslevel=6) as dst:
+with tarfile.open(f'work/{edition}-{arch}.tar') as src, tarfile.open(out.with_suffix('.tmp'),'w:gz',compresslevel=6) as dst:
     for t in src:
         n=t.name.removeprefix('./')
         if n in files or n in exclude: continue
@@ -56,7 +67,16 @@ with tarfile.open('work/core.tar') as src, tarfile.open(out.with_suffix('.tmp'),
             if n=='etc/shadow': assert all(line.split(b':')[1] in (b'!',b'*',b'!!') for line in data.splitlines())
             if n=='var/lib/dpkg/status':
                 packages=sorted(re.search(r'^Package: (.*)',p,re.M)[1]+' '+re.search(r'^Version: (.*)',p,re.M)[1] for p in data.decode().split('\n\n') if 'Status: install ok installed' in p)
-                Path('dist/packages.txt').write_text('\n'.join(packages)+'\n')
+                sources=set()
+                for paragraph in data.decode().split('\n\n'):
+                    if 'Status: install ok installed' not in paragraph: continue
+                    fields=dict(re.findall(r'^([\w-]+): (.*)$',paragraph,re.M))
+                    assert fields['Architecture'] in ('all',arch)
+                    source=fields.get('Source',fields['Package']).split()
+                    v=source[1].strip('()') if len(source)>1 else re.sub(r'\+b\d+$','',fields['Version'])
+                    sources.add(f'https://snapshot.debian.org/package/{source[0]}/{quote(v)}/')
+                Path(f'dist/{name}.sources.txt').write_text('\n'.join(sorted(sources))+'\n')
+                Path(f'dist/{name}.packages.txt').write_text('\n'.join(packages)+'\n')
             dst.addfile(t,io.BytesIO(data))
         else: dst.addfile(t)
     for n,data in files.items():
@@ -64,4 +84,4 @@ with tarfile.open('work/core.tar') as src, tarfile.open(out.with_suffix('.tmp'),
         t.mode=0o755 if n.endswith('first-boot') else 0o644
         dst.addfile(t,io.BytesIO(data))
 out.with_suffix('.tmp').replace(out)
-Path('dist/SHA256SUMS').write_text(hashlib.file_digest(out.open('rb'),'sha256').hexdigest()+'  '+out.name+'\n')
+print(out, hashlib.file_digest(out.open('rb'),'sha256').hexdigest())

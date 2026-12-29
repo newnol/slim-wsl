@@ -1,0 +1,76 @@
+name: Images
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [Core, Dev, AI]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      EDITION: ${{ matrix.edition }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select version
+        run: |
+          version=weekly-$GITHUB_RUN_ID
+          if [[ $GITHUB_REF == refs/tags/* ]]; then
+            [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            version=${GITHUB_REF_NAME#v}
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Bootstrap with Debian's current signed repositories
+        run: |
+          mkdir work
+          docker run --rm --privileged -e EDITION -v "$PWD/work:/work" -v "$PWD/bootstrap.sh:/bootstrap.sh:ro" debian:trixie-slim bash -ec '
+            apt-get update
+            apt-get install -y --no-install-recommends mmdebstrap ca-certificates
+            bash /bootstrap.sh'
+      - name: Package and smoke test
+        run: |
+          python3 package.py
+          sudo bash tests/smoke.sh dist/*.wsl "$EDITION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.edition }}-${{ matrix.runner }}
+          path: dist/*
+          retention-days: 5
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish complete releases only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          test "$(ls *.wsl | wc -l)" = 6
+          sha256sum *.wsl *.txt > SHA256SUMS
+          tag=$GITHUB_REF_NAME
+          flags=()
+          if [[ $GITHUB_EVENT_NAME == schedule ]]; then
+            tag=weekly-$GITHUB_RUN_ID
+            flags+=(--prerelease)
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Slim WSL $tag" --notes 'Debian 13 • WSL2 • amd64 / arm64. See README for installation. Package versions and Debian source links accompany each image.' "${flags[@]}" *
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
