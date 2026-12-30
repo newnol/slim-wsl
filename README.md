@@ -49,14 +49,16 @@ Starting with v0.3.0, every edition includes a native Rust CLI and a first-boot 
 ```bash
 slim info                 # edition, kernel, architecture and package count
 slim doctor               # five read-only checks; no network requests
-slim list                 # packages missing from each profile
+slim list                 # packages missing from each profile, plus Zellij
 slim install rust git     # preview changes without sudo
 slim install rust git --apply
-slim update               # preview apt-get update and upgrade --no-remove
+slim install zellij       # preview the pinned GitHub release download
+slim remove git zellij    # preview removal (add --apply to remove)
+slim update               # preview APT refresh, upgrade and a Zellij version check
 slim clean                # preview apt-get clean (cached archives only)
 ```
 
-Profiles: **dev**, **ai**, **git**, **python**, **node**, **rust**, **go**. Adding tools does not change the image edition. Only `--apply` runs package changes. A preview shows direct packages, not the full dependency tree. Older installs do not acquire this CLI via APT. Keep your existing distro; use a distinct name when testing a new image.
+Profiles: **dev**, **ai**, **git**, **python**, **node**, **rust**, **go**. Zellij is not an APT profile: `slim install zellij` downloads the pinned GitHub release with a verified SHA256, and `slim update` offers that pinned version when the installed binary differs or cannot report its version. `slim remove` only targets packages the named profiles actually have installed and keeps dependencies; inspect orphans with `apt-get autoremove --dry-run`. Adding tools does not change the image edition. Only `--apply` runs package changes. A preview shows direct packages, not the full dependency tree. Older installs do not acquire this CLI via APT. Keep your existing distro; use a distinct name when testing a new image.
 
 ## Defaults and updates
 

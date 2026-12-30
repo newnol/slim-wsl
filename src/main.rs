@@ -17,10 +17,12 @@ const HELP: &str = ">>>_  Slim WSL  /  by newnol
   slim doctor             Read-only environment checks
   slim list               Show profile readiness and missing packages
   slim install PROFILE    Preview missing packages (add --apply to install)
-  slim update             Preview APT refresh and upgrade (add --apply to run)
+  slim remove PROFILE     Preview removal (add --apply to remove)
+  slim update             Preview APT refresh, upgrade and Zellij check (add --apply to run)
   slim clean              Preview APT archive cleanup (add --apply to run)
 
   Profiles: dev  ai  python  node  git  rust  go
+  Extras: zellij (pinned GitHub release, SHA256 verified)
   Example: slim install git python --apply";
 
 fn apt(args: &[&str]) -> Result<(), String> {
@@ -42,6 +44,7 @@ fn run(args: &[String]) -> Result<(), String> {
     };
     match cmd.as_str() {
         "install" => return profiles::install(rest),
+        "remove" => return profiles::remove(rest),
         "update" | "clean" => {
             let apply = match rest {
                 [] => false,
@@ -58,6 +61,26 @@ fn run(args: &[String]) -> Result<(), String> {
                 println!("sudo apt-get {}", step.join(" "));
                 if apply {
                     apt(step)?
+                }
+            }
+            if cmd == "update" && zellij::present() {
+                match zellij::installed_version() {
+                    Some(v) if v == zellij::VERSION => println!("zellij {v} is up to date"),
+                    Some(v) => {
+                        println!("zellij {v} -> {} from GitHub (SHA256 verified)", zellij::VERSION);
+                        if apply {
+                            zellij::update()?;
+                        }
+                    }
+                    None => {
+                        println!(
+                            "zellij (version unreadable) -> {} from GitHub (SHA256 verified)",
+                            zellij::VERSION
+                        );
+                        if apply {
+                            zellij::update()?;
+                        }
+                    }
                 }
             }
             if !apply {

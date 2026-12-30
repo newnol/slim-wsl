@@ -1,10 +1,15 @@
-//! `slim install <dev|ai|python|node|git> [--dry-run|--apply]`, curated apt-get profiles.
+//! `slim install <dev|ai|python|node|git|rust|go|zellij>... [--dry-run|--apply]`, curated apt-get profiles.
 //! Dry run by default; no shell, no `-y`, only dpkg-missing packages, allowlisted names.
+//! Zellij is not an APT profile: it installs from a pinned GitHub release with a verified SHA256.
 
+use crate::zellij;
 use std::collections::BTreeSet;
 use std::process::Command;
 
-const HELP: &str = "usage: slim install <dev|ai|python|node|git|rust|go>... [--dry-run|--apply]";
+const HELP: &str =
+    "usage: slim install <dev|ai|python|node|git|rust|go|zellij>... [--dry-run|--apply]";
+const REMOVE_HELP: &str =
+    "usage: slim remove <dev|ai|python|node|git|rust|go|zellij>... [--dry-run|--apply]";
 
 const DEV: &[&str] = &[
     "git",
@@ -91,6 +96,25 @@ pub fn list() -> Result<(), String> {
             packages.len()
         );
     }
+    if zellij::present() {
+        match zellij::installed_version() {
+            Some(v) if v == zellij::VERSION => {
+                println!("  {:8}   {v} (pinned, up to date)", "zellij")
+            }
+            Some(v) => println!(
+                "  {:8}   {v} installed, {} pinned (slim update)",
+                "zellij",
+                zellij::VERSION
+            ),
+            None => println!(
+                "  {:8}   installed, version unreadable (pinned {})",
+                "zellij",
+                zellij::VERSION
+            ),
+        }
+    } else {
+        println!("  {:8}   not installed (pinned {})", "zellij", zellij::VERSION);
+    }
     println!("\nPreview: slim install <profile>");
     Ok(())
 }
@@ -122,7 +146,12 @@ pub fn install(args: &[String]) -> Result<(), String> {
         return Err(format!("missing profile\n{HELP}"));
     }
     let mut packages: BTreeSet<&'static str> = BTreeSet::new();
+    let mut want_zellij = false;
     for name in &names {
+        if name == "zellij" {
+            want_zellij = true;
+            continue;
+        }
         match profile(name) {
             Some(list) => packages.extend(list.iter().copied()),
             None => return Err(format!("unknown profile: {name}\n{HELP}")),
@@ -133,19 +162,107 @@ pub fn install(args: &[String]) -> Result<(), String> {
         .into_iter()
         .filter(|p| !present.contains(*p))
         .collect();
-    if missing.is_empty() {
-        println!("nothing to do: {}", names.join(","));
+    let zpresent = want_zellij && zellij::present();
+    let zver = if zpresent {
+        zellij::installed_version()
+    } else {
+        None
+    };
+    if missing.is_empty() && (!want_zellij || zver.as_deref() == Some(zellij::VERSION)) {
+        println!("nothing to do: {}", names.join(", "));
         return Ok(());
     }
-    println!(
-        "sudo apt-get update\nsudo apt-get install --no-remove {}",
-        missing.join(" ")
-    );
+    if want_zellij {
+        match (zpresent, zver.as_deref()) {
+            (false, _) => println!(
+                "zellij {} from GitHub -> ~/.local/bin/zellij (SHA256 verified)",
+                zellij::VERSION
+            ),
+            (true, Some(v)) if v == zellij::VERSION => println!("zellij {v} already installed"),
+            (true, Some(v)) => println!(
+                "zellij {v} installed; {} pinned, run slim update to upgrade",
+                zellij::VERSION
+            ),
+            (true, None) => println!(
+                "zellij installed but its version is unreadable; run slim update to reinstall {}",
+                zellij::VERSION
+            ),
+        }
+    }
+    if !missing.is_empty() {
+        println!(
+            "sudo apt-get update\nsudo apt-get install --no-remove {}",
+            missing.join(" ")
+        );
+    }
     if !apply {
         println!("dry run: rerun with --apply to install");
         return Ok(());
     }
-    apply_packages(&missing)
+    if !missing.is_empty() {
+        apply_packages(&missing)?;
+    }
+    if !zpresent && want_zellij {
+        zellij::install()?;
+    }
+    Ok(())
+}
+
+pub fn remove(args: &[String]) -> Result<(), String> {
+    let Some((apply, names)) = parse(args)? else {
+        println!("{REMOVE_HELP}");
+        return Ok(());
+    };
+    if names.is_empty() {
+        return Err(format!("missing profile\n{REMOVE_HELP}"));
+    }
+    let mut packages: BTreeSet<&'static str> = BTreeSet::new();
+    let mut want_zellij = false;
+    for name in &names {
+        if name == "zellij" {
+            want_zellij = true;
+            continue;
+        }
+        match profile(name) {
+            Some(list) => packages.extend(list.iter().copied()),
+            None => return Err(format!("unknown profile: {name}\n{REMOVE_HELP}")),
+        }
+    }
+    let present = installed()?;
+    let removable: Vec<&str> = packages
+        .into_iter()
+        .filter(|p| present.contains(*p))
+        .collect();
+    let zpresent = want_zellij && zellij::present();
+    if removable.is_empty() && !zpresent {
+        println!("nothing to do: {}", names.join(", "));
+        return Ok(());
+    }
+    if !removable.is_empty() {
+        println!("sudo apt-get remove {}", removable.join(" "));
+    }
+    if zpresent {
+        println!("rm ~/.local/bin/zellij");
+    }
+    println!("Dependencies stay installed; inspect orphans with apt-get autoremove --dry-run");
+    if !apply {
+        println!("dry run: rerun with --apply to remove");
+        return Ok(());
+    }
+    if !removable.is_empty() {
+        let status = Command::new("/usr/bin/sudo")
+            .args(["/usr/bin/apt-get", "remove"])
+            .args(&removable)
+            .status()
+            .map_err(|e| format!("cannot run sudo: {e}"))?;
+        if !status.success() {
+            return Err(format!("apt-get remove failed ({status})"));
+        }
+    }
+    if zpresent {
+        zellij::remove()?;
+    }
+    Ok(())
 }
 
 pub(crate) fn apply_packages(missing: &[&str]) -> Result<(), String> {
@@ -207,5 +324,23 @@ mod tests {
         assert!(install(&args(&["nope", "--apply"]))
             .unwrap_err()
             .starts_with("unknown profile"));
+        assert!(remove(&args(&["nope", "--apply"]))
+            .unwrap_err()
+            .starts_with("unknown profile"));
+    }
+
+    #[test]
+    fn zellij_is_extra_not_an_apt_profile() {
+        assert_eq!(profile("zellij"), None);
+        assert!(install(&args(&["zellij", "nope"])).is_err());
+        assert!(remove(&args(&["zellij", "nope"])).is_err());
+    }
+
+    #[test]
+    fn remove_rejects_bad_requests_before_running_anything() {
+        assert!(remove(&args(&[])).is_err());
+        assert!(remove(&args(&["git", "--apply", "--dry-run"])).is_err());
+        assert!(remove(&args(&["--force"])).is_err());
+        assert_eq!(parse(&args(&["zellij"])), Ok(Some((false, args(&["zellij"])))));
     }
 }

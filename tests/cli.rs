@@ -20,6 +20,16 @@ fn discover_commands_without_a_shell() {
     assert_eq!(cli(&[], true), cli(&["help"], true));
     assert!(cli(&["--version"], true).contains(env!("CARGO_PKG_VERSION")));
     assert!(cli(&["install", "--help"], true).contains("--dry-run"));
+    assert!(cli(&["remove", "--help"], true).contains("--dry-run"));
+}
+
+#[test]
+fn zellij_installs_outside_apt() {
+    let plan = cli(&["install", "zellij"], true);
+    assert!(plan.contains("GitHub"), "{plan}");
+    assert!(plan.contains("dry run"), "{plan}");
+    assert!(!plan.contains("apt-get install"), "{plan}");
+    assert!(cli(&["remove", "zellij"], true).contains("nothing to do"));
 }
 
 #[test]
@@ -37,6 +47,11 @@ fn malformed_requests_are_rejected() {
         &["install", "--dry-run", "--apply"][..],
         &["install", "--apply", "--dry-run"],
         &["install", "git", "not-a-profile"],
+        &["install"],
+        &["remove"],
+        &["remove", "--yes"],
+        &["remove", "git", "--apply", "--dry-run"],
+        &["remove", "not-a-profile"],
         &["clean", "--yes"],
         &["update", "--dry-run", "--apply"],
         &["doctor", "--apply"],
