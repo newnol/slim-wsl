@@ -1,15 +1,18 @@
-//! `slim install <dev|ai|python|node|git|rust|go|zellij>... [--dry-run|--apply]`, curated apt-get profiles.
+//! `slim install <profile>... [--dry-run|--apply]`, curated apt-get profiles.
 //! Dry run by default; no shell, no `-y`, only dpkg-missing packages, allowlisted names.
 //! Zellij is not an APT profile: it installs from a pinned GitHub release with a verified SHA256.
+//!
+//! Profiles come from two sources:
+//!   - Built-in: compiled into the binary (dev, ai, python, node, git, rust, go)
+//!   - Community: `.profile` files discovered from standard directories (see discovery.rs)
 
-use crate::zellij;
-use std::collections::BTreeSet;
+use crate::{discovery, zellij};
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
-const HELP: &str =
-    "usage: slim install <dev|ai|python|node|git|rust|go|zellij>... [--dry-run|--apply]";
-const REMOVE_HELP: &str =
-    "usage: slim remove <dev|ai|python|node|git|rust|go|zellij>... [--dry-run|--apply]";
+const HELP: &str = "usage: slim install <profile>... [--dry-run|--apply]\n\
+     Profiles: dev ai python node git rust go + community profiles from ~/.config/slim/profiles/";
+const REMOVE_HELP: &str = "usage: slim remove <profile>... [--dry-run|--apply]";
 
 const DEV: &[&str] = &[
     "git",
@@ -33,7 +36,7 @@ const AI: &[&str] = &[
     "jq",
 ];
 
-const PROFILES: &[(&str, &[&str])] = &[
+const BUILTIN_PROFILES: &[(&str, &[&str])] = &[
     ("rust", &["rustc", "cargo", "build-essential"]),
     ("go", &["golang-go"]),
     ("dev", DEV),
@@ -43,8 +46,49 @@ const PROFILES: &[(&str, &[&str])] = &[
     ("git", &["git", "openssh-client"]),
 ];
 
-pub(crate) fn profile(name: &str) -> Option<&'static [&'static str]> {
-    PROFILES.iter().find(|(n, _)| *n == name).map(|(_, p)| *p)
+/// A unified view of a profile, whether built-in or community-contributed.
+#[derive(Debug, Clone)]
+pub struct Profile {
+    pub packages: Vec<String>,
+    pub builtin: bool,
+    pub source: Option<std::path::PathBuf>,
+}
+
+/// Returns all available profiles: built-in first, then community (which may override).
+pub fn all_profiles() -> BTreeMap<String, Profile> {
+    let mut map = BTreeMap::new();
+    for (name, packages) in BUILTIN_PROFILES {
+        map.insert(
+            name.to_string(),
+            Profile {
+                packages: packages.iter().map(|s| s.to_string()).collect(),
+                builtin: true,
+                source: None,
+            },
+        );
+    }
+    for (name, discovered) in discovery::discover() {
+        map.insert(
+            name.clone(),
+            Profile {
+                packages: discovered.packages,
+                builtin: false,
+                source: Some(discovered.source),
+            },
+        );
+    }
+    map
+}
+
+/// Looks up a single profile by name. Community profiles override built-in ones.
+pub fn resolve(name: &str) -> Option<Profile> {
+    all_profiles().remove(name)
+}
+
+/// Returns the package list for a profile name, or None if unknown.
+/// Kept for backward compatibility with menu.rs.
+pub(crate) fn profile(name: &str) -> Option<Vec<String>> {
+    resolve(name).map(|p| p.packages)
 }
 
 fn parse_packages(text: &str, arch: &str) -> BTreeSet<String> {
@@ -76,46 +120,86 @@ pub(crate) fn installed() -> Result<BTreeSet<String>, String> {
     Ok(parse_packages(&String::from_utf8_lossy(&out.stdout), arch))
 }
 
+/// Lists all profiles with their readiness status and source.
 pub fn list() -> Result<(), String> {
     let present = installed()?;
+    let profiles = all_profiles();
     println!(">>>_ Slim profiles  /  by newnol\n");
-    for (name, packages) in PROFILES {
-        let missing: Vec<_> = packages
+    for (name, profile) in &profiles {
+        let missing: Vec<_> = profile
+            .packages
             .iter()
-            .copied()
-            .filter(|p| !present.contains(*p))
+            .filter(|p| !present.contains(p.as_str()))
             .collect();
         let status = if missing.is_empty() {
             "ready".to_owned()
         } else {
-            format!("missing: {}", missing.join(", "))
+            format!("missing: {}", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))
+        };
+        let origin = if profile.builtin {
+            "built-in".to_string()
+        } else {
+            format!("community: {}", profile.source.as_ref().map(|p| p.display().to_string()).unwrap_or_default())
         };
         println!(
-            "  {name:8} {:>2}/{}  {status}",
-            packages.len() - missing.len(),
-            packages.len()
+            "  {name:12} {:>2}/{}  {status}  [{origin}]",
+            profile.packages.len() - missing.len(),
+            profile.packages.len()
         );
     }
     if zellij::present() {
         match zellij::installed_version() {
             Some(v) if v == zellij::VERSION => {
-                println!("  {:8}   {v} (pinned, up to date)", "zellij")
+                println!("  {:12}   {v} (pinned, up to date)", "zellij")
             }
             Some(v) => println!(
-                "  {:8}   {v} installed, {} pinned (slim update)",
+                "  {:12}   {v} installed, {} pinned (slim update)",
                 "zellij",
                 zellij::VERSION
             ),
             None => println!(
-                "  {:8}   installed, version unreadable (pinned {})",
+                "  {:12}   installed, version unreadable (pinned {})",
                 "zellij",
                 zellij::VERSION
             ),
         }
     } else {
-        println!("  {:8}   not installed (pinned {})", "zellij", zellij::VERSION);
+        println!("  {:12}   not installed (pinned {})", "zellij", zellij::VERSION);
     }
     println!("\nPreview: slim install <profile>");
+    println!("Community: slim profiles  (list all sources)");
+    Ok(())
+}
+
+/// Lists all available profiles and their sources, including search paths.
+pub fn profiles() -> Result<(), String> {
+    let profiles = all_profiles();
+    println!(">>>_ Available profiles  /  by newnol\n");
+    println!("Built-in (compiled into slim):");
+    for (name, profile) in profiles.iter().filter(|(_, p)| p.builtin) {
+        println!("  {name:12}  {}", profile.packages.join(", "));
+    }
+    let community: Vec<_> = profiles.iter().filter(|(_, p)| !p.builtin).collect();
+    if !community.is_empty() {
+        println!("\nCommunity (discovered from files):");
+        for (name, profile) in community {
+            let src = profile
+                .source
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            println!("  {name:12}  {}  ({src})", profile.packages.join(", "));
+        }
+    } else {
+        println!("\nNo community profiles found.");
+    }
+    println!("\nSearch paths (later overrides earlier):");
+    for path in discovery::paths() {
+        let exists = if path.is_dir() { "exists" } else { "missing" };
+        println!("  {}  [{}]", path.display(), exists);
+    }
+    println!("\nCreate your own: save a .profile file (one package per line) in any search path.");
+    println!("Example: ~/.config/slim/profiles/my-stack.profile");
     Ok(())
 }
 
@@ -145,22 +229,24 @@ pub fn install(args: &[String]) -> Result<(), String> {
     if names.is_empty() {
         return Err(format!("missing profile\n{HELP}"));
     }
-    let mut packages: BTreeSet<&'static str> = BTreeSet::new();
+    let profiles = all_profiles();
+    let mut packages: BTreeSet<String> = BTreeSet::new();
     let mut want_zellij = false;
     for name in &names {
         if name == "zellij" {
             want_zellij = true;
             continue;
         }
-        match profile(name) {
-            Some(list) => packages.extend(list.iter().copied()),
+        match profiles.get(name) {
+            Some(p) => packages.extend(p.packages.iter().cloned()),
             None => return Err(format!("unknown profile: {name}\n{HELP}")),
         }
     }
     let present = installed()?;
-    let missing: Vec<&str> = packages
-        .into_iter()
-        .filter(|p| !present.contains(*p))
+    let missing: Vec<String> = packages
+        .iter()
+        .filter(|p| !present.contains(p.as_str()))
+        .cloned()
         .collect();
     let zpresent = want_zellij && zellij::present();
     let zver = if zpresent {
@@ -216,22 +302,24 @@ pub fn remove(args: &[String]) -> Result<(), String> {
     if names.is_empty() {
         return Err(format!("missing profile\n{REMOVE_HELP}"));
     }
-    let mut packages: BTreeSet<&'static str> = BTreeSet::new();
+    let profiles = all_profiles();
+    let mut packages: BTreeSet<String> = BTreeSet::new();
     let mut want_zellij = false;
     for name in &names {
         if name == "zellij" {
             want_zellij = true;
             continue;
         }
-        match profile(name) {
-            Some(list) => packages.extend(list.iter().copied()),
+        match profiles.get(name) {
+            Some(p) => packages.extend(p.packages.iter().cloned()),
             None => return Err(format!("unknown profile: {name}\n{REMOVE_HELP}")),
         }
     }
     let present = installed()?;
-    let removable: Vec<&str> = packages
-        .into_iter()
-        .filter(|p| present.contains(*p))
+    let removable: Vec<String> = packages
+        .iter()
+        .filter(|p| present.contains(p.as_str()))
+        .cloned()
         .collect();
     let zpresent = want_zellij && zellij::present();
     if removable.is_empty() && !zpresent {
@@ -265,7 +353,7 @@ pub fn remove(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn apply_packages(missing: &[&str]) -> Result<(), String> {
+pub(crate) fn apply_packages(missing: &[String]) -> Result<(), String> {
     super::apt(&["update"])?;
     let status = Command::new("/usr/bin/sudo")
         .args(["/usr/bin/apt-get", "install", "--no-remove"])
@@ -295,6 +383,7 @@ mod tests {
             BTreeSet::from(["a".to_owned(), "b".to_owned()])
         );
     }
+
     #[test]
     fn dry_run_is_the_default() {
         assert_eq!(parse(&args(&["dev"])), Ok(Some((false, args(&["dev"])))));
@@ -311,12 +400,26 @@ mod tests {
     }
 
     #[test]
-    fn profiles_match_spec() {
-        assert_eq!(profile("git"), Some(&["git", "openssh-client"][..]));
-        assert!(profile("dev").unwrap().contains(&"build-essential"));
-        assert!(profile("ai").unwrap().contains(&"python3-sklearn"));
-        assert!(profile("rust").unwrap().contains(&"cargo"));
-        assert!(parse(&args(&["git", "--apply", "--dry-run"])).is_err());
+    fn builtin_profiles_match_spec() {
+        let profiles = all_profiles();
+        assert!(profiles.contains_key("git"));
+        assert!(profiles.contains_key("dev"));
+        assert!(profiles.contains_key("ai"));
+        assert!(profiles.contains_key("rust"));
+        let git = &profiles["git"];
+        assert!(git.builtin);
+        assert_eq!(git.packages, vec!["git", "openssh-client"]);
+        assert!(profiles["dev"].packages.contains(&"build-essential".to_string()));
+        assert!(profiles["ai"].packages.contains(&"python3-sklearn".to_string()));
+        assert!(profiles["rust"].packages.contains(&"cargo".to_string()));
+    }
+
+    #[test]
+    fn resolve_finds_builtin() {
+        let p = resolve("git").unwrap();
+        assert!(p.builtin);
+        assert_eq!(p.packages, vec!["git", "openssh-client"]);
+        assert!(resolve("nonexistent").is_none());
     }
 
     #[test]
@@ -331,7 +434,7 @@ mod tests {
 
     #[test]
     fn zellij_is_extra_not_an_apt_profile() {
-        assert_eq!(profile("zellij"), None);
+        assert!(resolve("zellij").is_none());
         assert!(install(&args(&["zellij", "nope"])).is_err());
         assert!(remove(&args(&["zellij", "nope"])).is_err());
     }

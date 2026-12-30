@@ -58,11 +58,11 @@ item("Git stack","Stack","C","Track changes and use SSH to collaborate with remo
 ]
 }
 impl Item {
-    fn packages(&self) -> &[&'static str] {
+    fn packages(&self) -> Vec<String> {
         if self.group == "Stack" {
-            profiles::profile(self.package).expect("known profile")
+            profiles::profile(self.package).unwrap_or_default()
         } else {
-            std::slice::from_ref(&self.package)
+            vec![self.package.to_string()]
         }
     }
 }
@@ -315,16 +315,16 @@ pub fn run() -> Result<()> {
     }
     let ready: Vec<_> = items
         .iter()
-        .map(|i| i.packages().iter().all(|p| present.contains(*p)))
+        .map(|i| i.packages().iter().all(|p| present.contains(p.as_str())))
         .collect();
     let selected = choose(&items, &ready)?;
     if selected.is_empty() {
         return Ok(());
     }
-    let mut plan: BTreeSet<_> = selected
+    let mut plan: BTreeSet<String> = selected
         .iter()
-        .flat_map(|i| items[*i].packages().iter().copied())
-        .filter(|p| !present.contains(*p))
+        .flat_map(|i| items[*i].packages())
+        .filter(|p| !present.contains(p.as_str()))
         .collect();
     println!("\n>>>_ Review installation");
     let external = plan.remove("zellij");

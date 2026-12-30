@@ -50,6 +50,7 @@ Starting with v0.3.0, every edition includes a native Rust CLI and a first-boot 
 slim info                 # edition, kernel, architecture and package count
 slim doctor               # five read-only checks; no network requests
 slim list                 # packages missing from each profile, plus Zellij
+slim profiles             # list all profiles (built-in + community) and search paths
 slim install rust git     # preview changes without sudo
 slim install rust git --apply
 slim install zellij       # preview the pinned GitHub release download
@@ -59,6 +60,39 @@ slim clean                # preview apt-get clean (cached archives only)
 ```
 
 Profiles: **dev**, **ai**, **git**, **python**, **node**, **rust**, **go**. Zellij is not an APT profile: `slim install zellij` downloads the pinned GitHub release with a verified SHA256, and `slim update` offers that pinned version when the installed binary differs or cannot report its version. `slim remove` only targets packages the named profiles actually have installed and keeps dependencies; inspect orphans with `apt-get autoremove --dry-run`. Adding tools does not change the image edition. Only `--apply` runs package changes. A preview shows direct packages, not the full dependency tree. Older installs do not acquire this CLI via APT. Keep your existing distro; use a distinct name when testing a new image.
+
+## Community profiles (extensible)
+
+Slim discovers additional profiles from `.profile` files — plain text, one APT package per line, `#` for comments. No Rust code changes needed.
+
+```bash
+slim profiles                    # list all profiles + search paths
+slim install my-stack            # works with any discovered profile
+slim install my-stack --apply
+```
+
+**Search paths** (later overrides earlier):
+
+| Path | Scope |
+| --- | --- |
+| `/usr/share/slim/profiles/` | Distro-packaged |
+| `/usr/local/share/slim/profiles/` | System administrator |
+| `~/.config/slim/profiles/` | Per-user config |
+| `~/.local/share/slim/profiles/` | Per-user data |
+
+**Create your own** — save as `~/.config/slim/profiles/my-stack.profile`:
+
+```
+# My personal toolkit
+curl
+wget
+htop
+tmux
+```
+
+The filename (without `.profile`) becomes the profile name: lowercase, digits, `-`, `_`, max 31 chars. A community profile with the same name as a built-in **overrides** it.
+
+Ready-made examples live in [`community/profiles/`](community/profiles/) — multimedia, database, netsec, writing, cloudops. See [community/README.md](community/README.md) for the full guide. Share yours via pull request.
 
 ## Defaults and updates
 

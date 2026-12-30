@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod discovery;
 mod doctor;
 mod info;
 mod menu;
@@ -16,13 +17,15 @@ const HELP: &str = ">>>_  Slim WSL  /  by newnol
   slim info               Image, architecture, kernel and installed packages
   slim doctor             Read-only environment checks
   slim list               Show profile readiness and missing packages
+  slim profiles           List all profiles (built-in + community) and search paths
   slim install PROFILE    Preview missing packages (add --apply to install)
   slim remove PROFILE     Preview removal (add --apply to remove)
   slim update             Preview APT refresh, upgrade and Zellij check (add --apply to run)
   slim clean              Preview APT archive cleanup (add --apply to run)
 
-  Profiles: dev  ai  python  node  git  rust  go
+  Profiles: dev  ai  python  node  git  rust  go  + community (.profile files)
   Extras: zellij (pinned GitHub release, SHA256 verified)
+  Community: ~/.config/slim/profiles/*.profile (one package per line)
   Example: slim install git python --apply";
 
 fn apt(args: &[&str]) -> Result<(), String> {
@@ -94,6 +97,7 @@ fn run(args: &[String]) -> Result<(), String> {
         "info" => info::show(),
         "doctor" => return doctor::run(),
         "list" => return profiles::list(),
+        "profiles" => return profiles::profiles(),
         _ => return Err("Unknown command. See slim help".into()),
     }
     Ok(())
