@@ -7,7 +7,6 @@ on:
       - 'tests/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
-      - '.github/workflows/pr-checks.yml'
 
 permissions:
   contents: read
@@ -74,10 +73,28 @@ jobs:
       - name: Audit dependencies
         run: cargo audit
 
-      - name: Deny unsafe code
+      # Security C5 fix: compiler-enforced check instead of bypassable grep.
+      # Verify the #![forbid(unsafe_code)] attribute exists AND compiles.
+      # The compiler itself enforces the forbid — this just checks it wasn't removed.
+      - name: Verify forbid(unsafe_code) attribute
         run: |
-          if grep -rn 'unsafe' src/ --include='*.rs' | grep -v 'forbid(unsafe_code)' | grep -v '// ' | grep -v '///' | grep -v '//!' ; then
-            echo "ERROR: unsafe code found outside of forbid attribute"
+          if ! grep -q 'forbid(unsafe_code)' src/main.rs; then
+            echo "ERROR: #![forbid(unsafe_code)] attribute missing from src/main.rs"
             exit 1
           fi
-          echo "OK: No unsafe code blocks found"
+          # Also verify it compiles — the compiler enforces the forbid
+          cargo build --locked --offline 2>&1
+          echo "OK: forbid(unsafe_code) present and compiler-enforced"
+
+      # Additional check: ensure no build.rs was added (build scripts can run arbitrary code)
+      - name: Check for build scripts
+        run: |
+          if [ -f build.rs ]; then
+            echo "ERROR: build.rs detected — build scripts are not allowed"
+            exit 1
+          fi
+          if grep -q '^build\s*=' Cargo.toml; then
+            echo "ERROR: build script declared in Cargo.toml"
+            exit 1
+          fi
+          echo "OK: No build scripts detected"

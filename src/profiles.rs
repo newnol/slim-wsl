@@ -1,5 +1,7 @@
 //! `slim install <profile>... [--dry-run|--apply]`, curated apt-get profiles.
-//! Dry run by default; no shell, no `-y`, only dpkg-missing packages, allowlisted names.
+//! Dry run by default; no shell, no `-y`, only dpkg-missing packages.
+//! Package names are charset-validated (alphanumeric/+/-/.); community profiles
+//! are discovered from .profile files and warned when overriding built-ins.
 //! Zellij is not an APT profile: it installs from a pinned GitHub release with a verified SHA256.
 //!
 //! Profiles come from two sources:
@@ -55,6 +57,7 @@ pub struct Profile {
 }
 
 /// Returns all available profiles: built-in first, then community (which may override).
+/// When a community profile overrides a built-in, a warning is printed to stderr.
 pub fn all_profiles() -> BTreeMap<String, Profile> {
     let mut map = BTreeMap::new();
     for (name, packages) in BUILTIN_PROFILES {
@@ -67,7 +70,19 @@ pub fn all_profiles() -> BTreeMap<String, Profile> {
             },
         );
     }
-    for (name, discovered) in discovery::discover() {
+    let discovered = discovery::discover();
+    // Detect and warn about built-in overrides (security: S1)
+    for (name, _) in &discovered {
+        if BUILTIN_PROFILES.iter().any(|(n, _)| n == name) {
+            eprintln!(
+                "slim: WARNING: community profile {:?} overrides built-in profile. \
+                 Built-in packages are replaced by: {}",
+                name,
+                discovered[name].source.display()
+            );
+        }
+    }
+    for (name, discovered) in discovered {
         map.insert(
             name.clone(),
             Profile {
@@ -78,6 +93,16 @@ pub fn all_profiles() -> BTreeMap<String, Profile> {
         );
     }
     map
+}
+
+/// Returns the names of built-in profiles that are overridden by community profiles.
+pub fn overridden_builtins() -> Vec<String> {
+    let discovered = discovery::discover();
+    discovered
+        .keys()
+        .filter(|name| BUILTIN_PROFILES.iter().any(|(n, _)| n == *name))
+        .cloned()
+        .collect()
 }
 
 /// Looks up a single profile by name. Community profiles override built-in ones.
@@ -124,7 +149,22 @@ pub(crate) fn installed() -> Result<BTreeSet<String>, String> {
 pub fn list() -> Result<(), String> {
     let present = installed()?;
     let profiles = all_profiles();
+    let overrides = overridden_builtins();
+    
     println!(">>>_ Slim profiles  /  by newnol\n");
+    
+    // Security warning: show overridden built-ins prominently (S1 fix)
+    if !overrides.is_empty() {
+        println!("  \x1b[1;31m⚠ SECURITY WARNING: built-in profile(s) overridden:\x1b[0m");
+        for name in &overrides {
+            if let Some(p) = profiles.get(name) {
+                let src = p.source.as_ref().map(|s| s.display().to_string()).unwrap_or_default();
+                println!("    \x1b[1;31m  {} <- {}\x1b[0m", name, src);
+            }
+        }
+        println!();
+    }
+    
     for (name, profile) in &profiles {
         let missing: Vec<_> = profile
             .packages
@@ -174,7 +214,22 @@ pub fn list() -> Result<(), String> {
 /// Lists all available profiles and their sources, including search paths.
 pub fn profiles() -> Result<(), String> {
     let profiles = all_profiles();
+    let overrides = overridden_builtins();
+    
     println!(">>>_ Available profiles  /  by newnol\n");
+    
+    // Security warning: show overridden built-ins prominently (S1 fix)
+    if !overrides.is_empty() {
+        println!("\x1b[1;31m⚠ SECURITY WARNING: built-in profile(s) overridden by community files:\x1b[0m");
+        for name in &overrides {
+            if let Some(p) = profiles.get(name) {
+                let src = p.source.as_ref().map(|s| s.display().to_string()).unwrap_or_default();
+                println!("  \x1b[1;31m  {} <- {}\x1b[0m", name, src);
+            }
+        }
+        println!();
+    }
+    
     println!("Built-in (compiled into slim):");
     for (name, profile) in profiles.iter().filter(|(_, p)| p.builtin) {
         println!("  {name:12}  {}", profile.packages.join(", "));
@@ -230,12 +285,26 @@ pub fn install(args: &[String]) -> Result<(), String> {
         return Err(format!("missing profile\n{HELP}"));
     }
     let profiles = all_profiles();
+    let overrides = overridden_builtins();
     let mut packages: BTreeSet<String> = BTreeSet::new();
     let mut want_zellij = false;
     for name in &names {
         if name == "zellij" {
             want_zellij = true;
             continue;
+        }
+        // Security warning: warn when installing an overridden built-in (S1 fix)
+        if overrides.contains(name) {
+            if let Some(p) = profiles.get(name) {
+                let src = p.source.as_ref().map(|s| s.display().to_string()).unwrap_or_default();
+                eprintln!(
+                    "slim: \x1b[1;31mWARNING: {:?} is a community override of a built-in profile.\x1b[0m",
+                    name
+                );
+                eprintln!("slim:   Source: {}", src);
+                eprintln!("slim:   Packages: {}", p.packages.join(", "));
+                eprintln!("slim:   Verify this is expected before proceeding with --apply.");
+            }
         }
         match profiles.get(name) {
             Some(p) => packages.extend(p.packages.iter().cloned()),
@@ -303,12 +372,24 @@ pub fn remove(args: &[String]) -> Result<(), String> {
         return Err(format!("missing profile\n{REMOVE_HELP}"));
     }
     let profiles = all_profiles();
+    let overrides = overridden_builtins();
     let mut packages: BTreeSet<String> = BTreeSet::new();
     let mut want_zellij = false;
     for name in &names {
         if name == "zellij" {
             want_zellij = true;
             continue;
+        }
+        // Security warning: warn when removing an overridden built-in (S1 fix)
+        if overrides.contains(name) {
+            if let Some(p) = profiles.get(name) {
+                let src = p.source.as_ref().map(|s| s.display().to_string()).unwrap_or_default();
+                eprintln!(
+                    "slim: \x1b[1;31mWARNING: {:?} is a community override of a built-in profile.\x1b[0m",
+                    name
+                );
+                eprintln!("slim:   Source: {}", src);
+            }
         }
         match profiles.get(name) {
             Some(p) => packages.extend(p.packages.iter().cloned()),

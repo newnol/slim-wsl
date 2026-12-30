@@ -4,8 +4,6 @@ on:
   pull_request:
     paths:
       - 'community/profiles/**'
-      - 'tools/validate_profiles.py'
-      - '.github/workflows/community-profiles.yml'
   push:
     branches: [main]
     paths:
@@ -20,17 +18,36 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      # Security S3 fix: checkout PR code for profiles only
+      - name: Checkout PR profiles
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
+          path: pr-code
+          sparse-checkout: |
+            community/profiles
+
+      # Security S3 fix: checkout TRUSTED validator from base branch
+      # This prevents a PR from modifying the script that validates it
+      - name: Checkout trusted validator from base
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.base_ref || 'main' }}
+          path: trusted-tools
+          sparse-checkout: |
+            tools/validate_profiles.py
 
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
-      - name: Validate profile format, existence, and CVEs
+      - name: Validate profiles using TRUSTED validator
         env:
           SLIM_CI_FAIL_ON_OVERRIDE: '1'
         run: |
-          python3 tools/validate_profiles.py --dir community/profiles --verbose
+          # Run the base branch's validator against the PR's profiles
+          python3 trusted-tools/tools/validate_profiles.py \
+            --dir pr-code/community/profiles \
+            --verbose

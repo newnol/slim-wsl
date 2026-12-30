@@ -1,0 +1,13 @@
+# CODEOWNERS — requires maintainer review for security-critical files
+# See: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# Security S3 fix: validator script requires maintainer review
+/tools/validate_profiles.py @newnol
+
+# Security S3 fix: CI workflows require maintainer review
+/.github/workflows/ @newnol
+
+# Security-critical Rust source requires maintainer review
+/src/discovery.rs @newnol
+/src/profiles.rs @newnol
+/src/main.rs @newnol

@@ -29,13 +29,25 @@ fn search_paths() -> Vec<PathBuf> {
         PathBuf::from("/usr/share/slim/profiles"),
         PathBuf::from("/usr/local/share/slim/profiles"),
     ];
+    // Security: reject empty or non-absolute XDG values (S8 fix).
+    // An empty XDG_CONFIG_HOME would produce a CWD-relative path.
     if let Some(config) = env::var_os("XDG_CONFIG_HOME") {
-        paths.push(PathBuf::from(config).join("slim/profiles"));
+        let p = PathBuf::from(&config);
+        if !config.is_empty() && p.is_absolute() {
+            paths.push(p.join("slim/profiles"));
+        } else {
+            eprintln!("slim: ignoring invalid XDG_CONFIG_HOME (must be non-empty absolute path)");
+        }
     } else if let Some(home) = env::var_os("HOME") {
         paths.push(PathBuf::from(home).join(".config/slim/profiles"));
     }
     if let Some(data) = env::var_os("XDG_DATA_HOME") {
-        paths.push(PathBuf::from(data).join("slim/profiles"));
+        let p = PathBuf::from(&data);
+        if !data.is_empty() && p.is_absolute() {
+            paths.push(p.join("slim/profiles"));
+        } else {
+            eprintln!("slim: ignoring invalid XDG_DATA_HOME (must be non-empty absolute path)");
+        }
     } else if let Some(home) = env::var_os("HOME") {
         paths.push(PathBuf::from(home).join(".local/share/slim/profiles"));
     }
@@ -100,7 +112,12 @@ fn scan_dir(dir: &Path, profiles: &mut BTreeMap<String, DiscoveredProfile>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_file() {
+        // Security: use file_type() which does NOT follow symlinks (R2 fix).
+        // Skip symlinks entirely — a .profile symlink could point anywhere.
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
             continue;
         }
         if path.extension().and_then(|e| e.to_str()) != Some("profile") {

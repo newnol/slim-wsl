@@ -247,8 +247,17 @@ fn has_hook(text: &str, line: &str) -> bool {
 }
 /// Appends the hook to ~/.bashrc, keeping a timestamped backup that is never overwritten.
 /// Returns the backup path when ~/.bashrc already existed.
+/// Security: rejects symlinked .bashrc and uses O_EXCL for backup creation (R1 fix).
 fn append_hook(home: &Path, name: &str, line: &str) -> Result<Option<PathBuf>> {
     let bashrc = home.join(".bashrc");
+    
+    // Security: reject symlinked .bashrc — don't follow it (R1 fix)
+    if let Ok(meta) = fs::symlink_metadata(&bashrc) {
+        if meta.file_type().is_symlink() {
+            return Err("Refusing to modify symlinked ~/.bashrc".into());
+        }
+    }
+    
     let backup = if bashrc.is_file() {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -262,7 +271,8 @@ fn append_hook(home: &Path, name: &str, line: &str) -> Result<Option<PathBuf>> {
                 format!("-{n}")
             };
             let candidate = home.join(format!(".bashrc.slim-backup-{stamp}{suffix}"));
-            if !candidate.exists() {
+            // Security: use symlink_metadata to detect dangling symlinks too (R1 fix)
+            if fs::symlink_metadata(&candidate).is_err() {
                 break Some(candidate);
             }
             n += 1;
@@ -271,7 +281,15 @@ fn append_hook(home: &Path, name: &str, line: &str) -> Result<Option<PathBuf>> {
         None
     };
     if let Some(path) = &backup {
-        fs::copy(&bashrc, path).map_err(|e| format!("Cannot back up ~/.bashrc: {e}"))?;
+        // Security: create_new(true) = O_EXCL, fails if path exists (incl. symlinks) (R1 fix)
+        let mut backup_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|e| format!("Cannot create backup {}: {e}", path.display()))?;
+        let content = fs::read(&bashrc).map_err(|e| format!("Cannot read ~/.bashrc: {e}"))?;
+        io::Write::write_all(&mut backup_file, &content)
+            .map_err(|e| format!("Cannot write backup: {e}"))?;
     }
     let mut file = OpenOptions::new()
         .create(true)
