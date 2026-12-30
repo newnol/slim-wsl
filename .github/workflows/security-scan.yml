@@ -28,12 +28,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      # actions/checkout v6.1.0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        # actions/setup-python v6.3.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
 
@@ -72,7 +74,8 @@ jobs:
           grype dir:/tmp/grype-scan --output table || true
 
       - name: Upload Grype results
-        uses: actions/upload-artifact@v6
+        # actions/upload-artifact v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: grype-profile-scan
           path: /tmp/grype-results.json
@@ -103,7 +106,8 @@ jobs:
             /tmp/trivy-scan || true
 
       - name: Upload Trivy results
-        uses: actions/upload-artifact@v6
+        # actions/upload-artifact v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: trivy-profile-scan
           path: /tmp/trivy-results.json
@@ -143,12 +147,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      # actions/checkout v6.1.0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        # dtolnay/rust-toolchain stable branch (pinned 2026-12-30)
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
 
       - name: Install Grype
         run: |
@@ -206,7 +212,8 @@ jobs:
             /tmp/sbom.cdx.json || true
 
       - name: Upload scan results
-        uses: actions/upload-artifact@v6
+        # actions/upload-artifact v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: rust-binary-scan
           path: |
@@ -219,7 +226,8 @@ jobs:
           retention-days: 30
 
       - name: Upload SBOM to GitHub Security
-        uses: actions/upload-artifact@v6
+        # actions/upload-artifact v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: sbom
           path: /tmp/sbom.spdx.json
@@ -232,7 +240,8 @@ jobs:
     if: always()
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v7
+        # actions/download-artifact v7.0.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           path: /tmp/scan-results
           merge-multiple: true

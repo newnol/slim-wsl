@@ -1,9 +1,13 @@
 #![forbid(unsafe_code)]
+mod audit;
 mod discovery;
 mod doctor;
+mod export;
 mod info;
 mod menu;
+mod profile_cmd;
 mod profiles;
+mod rollback;
 mod setup;
 mod zellij;
 use std::{
@@ -16,10 +20,16 @@ const HELP: &str = ">>>_  Slim WSL  /  by newnol
   slim menu               Pick tools and stacks interactively (alias: setup)
   slim info               Image, architecture, kernel and installed packages
   slim doctor             Read-only environment checks
+  slim audit              Scan installed packages for known CVEs (OSV.dev)
   slim list               Show profile readiness and missing packages
   slim profiles           List all profiles (built-in + community) and search paths
+  slim profile SUBCMD     Manage profiles: new, lint, diff, show
   slim install PROFILE    Preview missing packages (add --apply to install)
   slim remove PROFILE     Preview removal (add --apply to remove)
+  slim export             Export installed packages as a shareable .profile file
+  slim import SOURCE      Preview install from a .profile file or https:// URL
+  slim rollback list      Show available snapshots
+  slim rollback latest    Preview rollback (add --apply to restore)
   slim update             Preview APT refresh, upgrade and Zellij check (add --apply to run)
   slim clean              Preview APT archive cleanup (add --apply to run)
 
@@ -48,6 +58,11 @@ fn run(args: &[String]) -> Result<(), String> {
     match cmd.as_str() {
         "install" => return profiles::install(rest),
         "remove" => return profiles::remove(rest),
+        "audit" => return audit::run(rest),
+        "export" => return export::run_export(rest),
+        "import" => return export::run_import(rest),
+        "profile" => return profile_cmd::run(rest),
+        "rollback" => return rollback::run(rest),
         "update" | "clean" => {
             let apply = match rest {
                 [] => false,

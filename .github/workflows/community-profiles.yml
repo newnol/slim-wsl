@@ -20,7 +20,8 @@ jobs:
     steps:
       # Security S3 fix: checkout PR code for profiles only
       - name: Checkout PR profiles
-        uses: actions/checkout@v6
+        # actions/checkout v6.1.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           path: pr-code
@@ -30,7 +31,8 @@ jobs:
       # Security S3 fix: checkout TRUSTED validator from base branch
       # This prevents a PR from modifying the script that validates it
       - name: Checkout trusted validator from base
-        uses: actions/checkout@v6
+        # actions/checkout v6.1.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           ref: ${{ github.base_ref || 'main' }}
@@ -39,7 +41,8 @@ jobs:
             tools/validate_profiles.py
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        # actions/setup-python v6.3.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
 

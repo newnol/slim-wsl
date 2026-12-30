@@ -55,7 +55,8 @@ fn search_paths() -> Vec<PathBuf> {
 }
 
 /// Validates a profile name: lowercase alphanumeric, dash, underscore; max 31 chars.
-fn valid_name(name: &str) -> bool {
+/// Shared with export.rs so exported/imported profiles follow the same rules.
+pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 31
         && name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -65,7 +66,8 @@ fn valid_name(name: &str) -> bool {
 }
 
 /// Validates an APT package name per Debian policy (simplified).
-fn valid_package(name: &str) -> bool {
+/// Shared with export.rs: all imported content is validated with this before any install.
+pub(crate) fn valid_package(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 255
         && name.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -76,7 +78,8 @@ fn valid_package(name: &str) -> bool {
 
 /// Parses a profile file's contents into a list of package names.
 /// Returns Err with a message if any line is invalid.
-fn parse_profile(content: &str, source: &Path) -> Result<Vec<String>, String> {
+/// Shared with export.rs so imported profiles are validated with the exact same rules.
+pub(crate) fn parse_profile(content: &str, source: &Path) -> Result<Vec<String>, String> {
     let mut packages = Vec::new();
     for (lineno, line) in content.lines().enumerate() {
         let line = line.trim();

@@ -418,6 +418,11 @@ pub fn remove(args: &[String]) -> Result<(), String> {
         println!("dry run: rerun with --apply to remove");
         return Ok(());
     }
+    // Save a rollback snapshot before removing packages.
+    match crate::rollback::snapshot() {
+        Ok(path) => println!("snapshot: {}", path.display()),
+        Err(e) => eprintln!("slim: WARNING: snapshot failed: {e}"),
+    }
     if !removable.is_empty() {
         let status = Command::new("/usr/bin/sudo")
             .args(["/usr/bin/apt-get", "remove"])
@@ -435,6 +440,12 @@ pub fn remove(args: &[String]) -> Result<(), String> {
 }
 
 pub(crate) fn apply_packages(missing: &[String]) -> Result<(), String> {
+    // Save a rollback snapshot before changing packages (see rollback.rs).
+    // A snapshot failure warns but does not block the install.
+    match crate::rollback::snapshot() {
+        Ok(path) => println!("snapshot: {}", path.display()),
+        Err(e) => eprintln!("slim: WARNING: snapshot failed: {e}"),
+    }
     super::apt(&["update"])?;
     let status = Command::new("/usr/bin/sudo")
         .args(["/usr/bin/apt-get", "install", "--no-remove"])

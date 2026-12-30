@@ -20,7 +20,8 @@ jobs:
     env:
       EDITION: ${{ matrix.edition }}
     steps:
-      - uses: actions/checkout@v6
+      # actions/checkout v6.1.0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - name: Test and compile Rust CLI
@@ -40,7 +41,8 @@ jobs:
       - name: Bootstrap with Debian's current signed repositories
         run: |
           mkdir work
-          docker run --rm --privileged -e EDITION -v "$PWD/work:/work" -v "$PWD/bootstrap.sh:/bootstrap.sh:ro" debian:trixie-slim bash -ec '
+          # Docker digest pinned 2026-12-30
+          docker run --rm --privileged -e EDITION -v "$PWD/work:/work" -v "$PWD/bootstrap.sh:/bootstrap.sh:ro" debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 bash -ec '
             apt-get update
             apt-get install -y --no-install-recommends mmdebstrap ca-certificates
             bash /bootstrap.sh'
@@ -96,7 +98,8 @@ jobs:
               /tmp/rootfs-extracted || true
           fi
       - name: Upload security scan results
-        uses: actions/upload-artifact@v6
+        # actions/upload-artifact v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: security-scan-${{ matrix.edition }}-${{ matrix.runner }}
           path: |
@@ -105,7 +108,8 @@ jobs:
             /tmp/sbom-*.json
           retention-days: 30
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v6
+      # actions/upload-artifact v6.0.0
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: ${{ matrix.edition }}-${{ matrix.runner }}
           path: dist/*
@@ -118,7 +122,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v7
+      # actions/download-artifact v7.0.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           path: dist
           merge-multiple: true

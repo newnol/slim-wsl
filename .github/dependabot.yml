@@ -1,0 +1,55 @@
+# Dependabot configuration for automated dependency updates
+# See: https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuring-dependabot-version-updates
+
+version: 2
+updates:
+  # GitHub Actions — keep SHA-pinned actions up to date
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    open-pull-requests-limit: 10
+    groups:
+      # Group all GitHub Actions updates into a single PR to reduce noise
+      github-actions:
+        patterns:
+          - "*"
+    labels:
+      - dependencies
+      - github-actions
+
+  # Cargo (Rust) dependencies
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    open-pull-requests-limit: 10
+    groups:
+      # Group all cargo updates into a single PR
+      cargo-dependencies:
+        patterns:
+          - "*"
+    labels:
+      - dependencies
+      - rust
+
+  # Docker base images (debian:trixie-slim digest updates)
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    open-pull-requests-limit: 5
+    groups:
+      # Group all Docker updates into a single PR
+      docker-images:
+        patterns:
+          - "*"
+    labels:
+      - dependencies
+      - docker

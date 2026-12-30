@@ -7,6 +7,9 @@
 # Security S3 fix: CI workflows require maintainer review
 /.github/workflows/ @newnol
 
+# Security C3 fix: Dependabot config requires maintainer review
+/.github/dependabot.yml @newnol
+
 # Security-critical Rust source requires maintainer review
 /src/discovery.rs @newnol
 /src/profiles.rs @newnol
