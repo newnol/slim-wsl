@@ -94,6 +94,8 @@ The filename (without `.profile`) becomes the profile name: lowercase, digits, `
 
 Ready-made examples live in [`community/profiles/`](community/profiles/) — multimedia, database, netsec, writing, cloudops. See [community/README.md](community/README.md) for the full guide. Share yours via pull request.
 
+**CI/CD:** Every PR modifying `community/profiles/` is automatically validated for format errors, package existence in Debian repos, known CVEs (via OSV.dev), and built-in profile overrides. Rust code PRs run `cargo fmt`, `clippy`, `cargo audit`, and the full test suite. See [.github/workflows/](.github/workflows/) for pipeline details.
+
 ## Defaults and updates
 
 - `systemd`, `/etc/fstab` processing and Windows PATH injection are off. Drive mounts, Windows interop and WSL-managed DNS are on. This is **not** a sandbox.

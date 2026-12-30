@@ -1,0 +1,83 @@
+name: PR Checks
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/pr-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Build
+        run: cargo build --locked --offline
+
+      - name: Test
+        run: cargo test --locked --offline
+
+      - name: Binary size check
+        run: |
+          cargo build --release --locked --offline
+          size=$(stat -c %s target/release/slim)
+          echo "Binary size: $size bytes"
+          if [ "$size" -gt 1048576 ]; then
+            echo "ERROR: Binary exceeds 1 MiB limit ($size bytes)"
+            exit 1
+          fi
+
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Audit dependencies
+        run: cargo audit
+
+      - name: Deny unsafe code
+        run: |
+          if grep -rn 'unsafe' src/ --include='*.rs' | grep -v 'forbid(unsafe_code)' | grep -v '// ' | grep -v '///' | grep -v '//!' ; then
+            echo "ERROR: unsafe code found outside of forbid attribute"
+            exit 1
+          fi
+          echo "OK: No unsafe code blocks found"

@@ -54,7 +54,47 @@ For example, `~/.config/slim/profiles/git.profile` replaces the built-in `git` p
 
 1. Fork this repo
 2. Add your `.profile` file to `community/profiles/`
-3. Open a pull request
+3. Open a pull request — **CI automatically validates your submission**
+
+## CI/CD Validation
+
+Every PR that modifies `community/profiles/` triggers automated checks:
+
+| Check | What it does | Blocks PR? |
+| --- | --- | --- |
+| **Format** | Validates filename rules and package name syntax (same rules as the Rust binary) | Yes |
+| **Override detection** | Warns if your profile name shadows a built-in (`dev`, `ai`, `git`, etc.) | Yes (configurable) |
+| **Package existence** | Queries Debian repos to confirm every package exists | Yes |
+| **CVE scanning** | Scans packages against OSV.dev for known vulnerabilities | Yes (CRITICAL/HIGH) |
+
+### Run validation locally before submitting
+
+```bash
+# Full validation (requires network)
+python3 tools/validate_profiles.py --dir community/profiles --verbose
+
+# Quick format-only check (no network)
+python3 tools/validate_profiles.py --dir community/profiles --skip-cve --skip-existence
+```
+
+### CI configuration
+
+Environment variables to adjust CI behavior:
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `SLIM_CI_FAIL_ON_OVERRIDE=1` | Set in workflow | Block PRs that override built-in profiles |
+| `SLIM_CI_FAIL_ON_CVE=1` | Unset | Block on ANY CVE, not just CRITICAL/HIGH |
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | All checks passed |
+| 1 | Format errors (invalid names, syntax) |
+| 2 | Packages not found in Debian repos |
+| 3 | CRITICAL/HIGH vulnerabilities detected |
+| 4 | Built-in profile override (when blocking enabled) |
 
 ## Available profiles
 

@@ -1,0 +1,36 @@
+name: Community Profiles
+
+on:
+  pull_request:
+    paths:
+      - 'community/profiles/**'
+      - 'tools/validate_profiles.py'
+      - '.github/workflows/community-profiles.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'community/profiles/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Validate profile format, existence, and CVEs
+        env:
+          SLIM_CI_FAIL_ON_OVERRIDE: '1'
+        run: |
+          python3 tools/validate_profiles.py --dir community/profiles --verbose
