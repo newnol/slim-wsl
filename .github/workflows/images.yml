@@ -48,6 +48,63 @@ jobs:
         run: |
           python3 package.py
           sudo bash tests/smoke.sh dist/*.wsl "$EDITION"
+      - name: Install security scanners
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | \
+            sh -s -- -b /usr/local/bin v0.80.1
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | \
+            sh -s -- -b /usr/local/bin v0.58.1
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | \
+            sh -s -- -b /usr/local/bin
+      - name: Generate SBOM from WSL image
+        run: |
+          # Extract the WSL image (tar archive) and generate SBOM
+          mkdir -p /tmp/wsl-rootfs
+          tar -xf dist/*.wsl -C /tmp/wsl-rootfs
+          # Find the rootfs tar inside
+          rootfs=$(find /tmp/wsl-rootfs -name '*.tar' -o -name 'rootfs*' | head -1)
+          if [ -n "$rootfs" ]; then
+            mkdir -p /tmp/rootfs-extracted
+            tar -xf "$rootfs" -C /tmp/rootfs-extracted
+            syft dir:/tmp/rootfs-extracted \
+              --output spdx-json=/tmp/sbom-${{ matrix.edition }}.spdx.json \
+              --output cyclonedx-json=/tmp/sbom-${{ matrix.edition }}.cdx.json
+          fi
+      - name: Grype scan WSL image
+        run: |
+          if [ -d /tmp/rootfs-extracted ]; then
+            grype dir:/tmp/rootfs-extracted \
+              --output json \
+              --file /tmp/grype-${{ matrix.edition }}.json \
+              --fail-on high || true
+            echo "=== Grype Summary (${{ matrix.edition }}) ==="
+            grype dir:/tmp/rootfs-extracted --output table || true
+          fi
+      - name: Trivy scan WSL image
+        run: |
+          if [ -d /tmp/rootfs-extracted ]; then
+            trivy filesystem \
+              --format json \
+              --output /tmp/trivy-${{ matrix.edition }}.json \
+              --severity HIGH,CRITICAL \
+              --exit-code 0 \
+              /tmp/rootfs-extracted || true
+            echo "=== Trivy Summary (${{ matrix.edition }}) ==="
+            trivy filesystem \
+              --format table \
+              --severity HIGH,CRITICAL \
+              /tmp/rootfs-extracted || true
+          fi
+      - name: Upload security scan results
+        uses: actions/upload-artifact@v6
+        with:
+          name: security-scan-${{ matrix.edition }}-${{ matrix.runner }}
+          path: |
+            /tmp/grype-*.json
+            /tmp/trivy-*.json
+            /tmp/sbom-*.json
+          retention-days: 30
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.edition }}-${{ matrix.runner }}

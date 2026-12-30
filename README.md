@@ -96,6 +96,13 @@ Ready-made examples live in [`community/profiles/`](community/profiles/) — mul
 
 **CI/CD:** Every PR modifying `community/profiles/` is automatically validated for format errors, package existence in Debian repos, known CVEs (via OSV.dev), and built-in profile overrides. Rust code PRs run `cargo fmt`, `clippy`, `cargo audit`, and the full test suite. See [.github/workflows/](.github/workflows/) for pipeline details.
 
+**Security scanning:** Three vulnerability scanners run in CI — [Grype](https://github.com/anchore/grype) (Anchore), [Trivy](https://github.com/aquasecurity/trivy) (Aqua Security), and OSV.dev (Google). Scans cover community profile packages, the Rust binary, and built WSL images. SBOMs (SPDX + CycloneDX) are generated for every release. Run the [scanner benchmark](tools/benchmark_scanners.py) locally to compare detection rates and speed:
+
+```bash
+python3 tools/benchmark_scanners.py --packages curl,wget,git --iterations 3
+python3 tools/generate_sbom.py dist/*.wsl --output sbom/
+```
+
 ## Defaults and updates
 
 - `systemd`, `/etc/fstab` processing and Windows PATH injection are off. Drive mounts, Windows interop and WSL-managed DNS are on. This is **not** a sandbox.

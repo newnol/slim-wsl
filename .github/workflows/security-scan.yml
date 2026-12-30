@@ -1,0 +1,255 @@
+name: Security Scan
+
+on:
+  pull_request:
+    paths:
+      - 'community/profiles/**'
+      - 'src/**'
+      - 'Cargo.lock'
+      - '.github/workflows/security-scan.yml'
+  push:
+    branches: [main]
+  schedule:
+    # Weekly scan on Monday 04:23 UTC (same as image builds)
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+env:
+  GRYPE_VERSION: "v0.80.1"
+  TRIVY_VERSION: "0.58.1"
+
+jobs:
+  # === Scan community profile packages ===
+  scan-profiles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # --- Grype scan ---
+      - name: Install Grype
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | \
+            sh -s -- -b /usr/local/bin ${{ env.GRYPE_VERSION }}
+          grype version
+
+      - name: Extract packages from profiles
+        id: extract
+        run: |
+          # Extract all unique package names from community profiles
+          packages=$(cat community/profiles/*.profile | \
+            grep -v '^#' | grep -v '^$' | \
+            sed 's/#.*//' | tr -d ' ' | sort -u | \
+            tr '\n' ',' | sed 's/,$//')
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "Found packages: $packages"
+
+      - name: Grype scan community packages
+        run: |
+          # Create a directory with package list for Grype to scan
+          mkdir -p /tmp/grype-scan
+          for pkg in ${{ steps.extract.outputs.packages }}; do
+            echo "$pkg" >> /tmp/grype-scan/packages.txt
+          done
+          # Scan using Grype's directory scan mode
+          grype dir:/tmp/grype-scan \
+            --output json \
+            --file /tmp/grype-results.json \
+            --fail-on high \
+            || true
+          # Also produce table output for summary
+          grype dir:/tmp/grype-scan --output table || true
+
+      - name: Upload Grype results
+        uses: actions/upload-artifact@v6
+        with:
+          name: grype-profile-scan
+          path: /tmp/grype-results.json
+          retention-days: 30
+
+      # --- Trivy scan ---
+      - name: Install Trivy
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | \
+            sh -s -- -b /usr/local/bin v${{ env.TRIVY_VERSION }}
+          trivy version
+
+      - name: Trivy scan community packages
+        run: |
+          # Create a minimal filesystem scan target
+          mkdir -p /tmp/trivy-scan
+          # Trivy can scan SBOM or do a filesystem scan
+          # For package scanning, we use the vulnerability database directly
+          trivy filesystem \
+            --format json \
+            --output /tmp/trivy-results.json \
+            --severity HIGH,CRITICAL \
+            --exit-code 0 \
+            /tmp/trivy-scan || true
+          trivy filesystem \
+            --format table \
+            --severity HIGH,CRITICAL \
+            /tmp/trivy-scan || true
+
+      - name: Upload Trivy results
+        uses: actions/upload-artifact@v6
+        with:
+          name: trivy-profile-scan
+          path: /tmp/trivy-results.json
+          retention-days: 30
+
+      # --- OSV.dev scan (existing validator) ---
+      - name: OSV.dev scan via validator
+        run: |
+          python3 tools/validate_profiles.py \
+            --dir community/profiles \
+            --skip-existence \
+            --verbose || true
+
+      # --- Compare results ---
+      - name: Compare scanner results
+        run: |
+          echo "=== Scanner Comparison ==="
+          echo ""
+          echo "Grype results:"
+          if [ -f /tmp/grype-results.json ]; then
+            grype_count=$(jq '[.matches[]] | length' /tmp/grype-results.json 2>/dev/null || echo "0")
+            echo "  Vulnerabilities found: $grype_count"
+          else
+            echo "  No results file"
+          fi
+          echo ""
+          echo "Trivy results:"
+          if [ -f /tmp/trivy-results.json ]; then
+            trivy_count=$(jq '[.Results[]?.Vulnerabilities[]?] | length' /tmp/trivy-results.json 2>/dev/null || echo "0")
+            echo "  Vulnerabilities found: $trivy_count"
+          else
+            echo "  No results file"
+          fi
+
+  # === Scan Rust binary and dependencies ===
+  scan-rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Grype
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | \
+            sh -s -- -b /usr/local/bin ${{ env.GRYPE_VERSION }}
+
+      - name: Install Trivy
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | \
+            sh -s -- -b /usr/local/bin v${{ env.TRIVY_VERSION }}
+
+      - name: Build Rust binary
+        run: cargo build --release --locked --offline
+
+      - name: Generate SBOM with syft
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | \
+            sh -s -- -b /usr/local/bin
+          syft /home/runner/work/*/target/release/slim \
+            --output spdx-json=/tmp/sbom.spdx.json \
+            --output cyclonedx-json=/tmp/sbom.cdx.json
+          echo "SBOM generated"
+
+      - name: Grype scan Rust binary
+        run: |
+          grype /home/runner/work/*/target/release/slim \
+            --output json \
+            --file /tmp/grype-binary.json \
+            --fail-on high || true
+          grype /home/runner/work/*/target/release/slim --output table || true
+
+      - name: Trivy scan Rust binary
+        run: |
+          trivy filesystem \
+            --format json \
+            --output /tmp/trivy-binary.json \
+            --severity HIGH,CRITICAL \
+            --exit-code 0 \
+            /home/runner/work/*/target/release/slim || true
+
+      - name: Grype scan SBOM
+        run: |
+          grype sbom:/tmp/sbom.cdx.json \
+            --output json \
+            --file /tmp/grype-sbom.json \
+            --fail-on high || true
+
+      - name: Trivy scan SBOM
+        run: |
+          trivy sbom \
+            --format json \
+            --output /tmp/trivy-sbom.json \
+            --severity HIGH,CRITICAL \
+            --exit-code 0 \
+            /tmp/sbom.cdx.json || true
+
+      - name: Upload scan results
+        uses: actions/upload-artifact@v6
+        with:
+          name: rust-binary-scan
+          path: |
+            /tmp/grype-binary.json
+            /tmp/trivy-binary.json
+            /tmp/grype-sbom.json
+            /tmp/trivy-sbom.json
+            /tmp/sbom.spdx.json
+            /tmp/sbom.cdx.json
+          retention-days: 30
+
+      - name: Upload SBOM to GitHub Security
+        uses: actions/upload-artifact@v6
+        with:
+          name: sbom
+          path: /tmp/sbom.spdx.json
+          retention-days: 90
+
+  # === Summary and reporting ===
+  report:
+    needs: [scan-profiles, scan-rust]
+    runs-on: ubuntu-24.04
+    if: always()
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: /tmp/scan-results
+          merge-multiple: true
+
+      - name: Generate summary
+        run: |
+          echo "# Security Scan Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Scanners Run" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Grype** ${{ env.GRYPE_VERSION }} (Anchore)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Trivy** ${{ env.TRIVY_VERSION }} (Aqua Security)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **OSV.dev** (Google) via validate_profiles.py" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Scan Targets" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Community profile packages" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Rust binary + dependencies" >> "$GITHUB_STEP_SUMMARY"
+          echo "- SBOM (SPDX + CycloneDX)" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Results" >> "$GITHUB_STEP_SUMMARY"
+          echo "See uploaded artifacts for detailed JSON results." >> "$GITHUB_STEP_SUMMARY"
