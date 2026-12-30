@@ -1,8 +1,12 @@
 use crate::{profiles, zellij};
 use std::{
     collections::BTreeSet,
+    env,
+    fs::{self, OpenOptions},
     io::{self, IsTerminal, Read, Write},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -231,6 +235,75 @@ fn choose(items: &[Item], ready: &[bool]) -> Result<BTreeSet<usize>> {
         }
     }
 }
+fn hook_line(package: &str) -> Option<&'static str> {
+    match package {
+        "atuin" => Some("eval \"$(atuin init bash)\""),
+        "zoxide" => Some("eval \"$(zoxide init bash)\""),
+        _ => None,
+    }
+}
+fn has_hook(text: &str, line: &str) -> bool {
+    text.lines().any(|l| l.trim() == line)
+}
+/// Appends the hook to ~/.bashrc, keeping a timestamped backup that is never overwritten.
+/// Returns the backup path when ~/.bashrc already existed.
+fn append_hook(home: &Path, name: &str, line: &str) -> Result<Option<PathBuf>> {
+    let bashrc = home.join(".bashrc");
+    let backup = if bashrc.is_file() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut n = 0;
+        loop {
+            let suffix = if n == 0 {
+                String::new()
+            } else {
+                format!("-{n}")
+            };
+            let candidate = home.join(format!(".bashrc.slim-backup-{stamp}{suffix}"));
+            if !candidate.exists() {
+                break Some(candidate);
+            }
+            n += 1;
+        }
+    } else {
+        None
+    };
+    if let Some(path) = &backup {
+        fs::copy(&bashrc, path).map_err(|e| format!("Cannot back up ~/.bashrc: {e}"))?;
+    }
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&bashrc)
+        .map_err(|e| format!("Cannot open ~/.bashrc: {e}"))?;
+    writeln!(file, "\n# slim: {name}\n{line}").map_err(|e| e.to_string())?;
+    Ok(backup)
+}
+fn offer_hook(name: &str, line: &str) -> Result<()> {
+    let Some(home) = env::var_os("HOME").map(PathBuf::from) else {
+        return Ok(());
+    };
+    let existing = fs::read_to_string(home.join(".bashrc")).unwrap_or_default();
+    if has_hook(&existing, line) {
+        return Ok(());
+    }
+    print!("\nAdd `{line}` to ~/.bashrc for {name}? [y/N] ");
+    io::stdout().flush().map_err(|e| e.to_string())?;
+    let mut answer = String::new();
+    io::stdin()
+        .read_line(&mut answer)
+        .map_err(|e| e.to_string())?;
+    if !answer.trim().eq_ignore_ascii_case("y") {
+        return Ok(());
+    }
+    if let Some(backup) = append_hook(&home, name, line)? {
+        println!("Backed up ~/.bashrc to {}", backup.display());
+    }
+    println!("Added the hook to ~/.bashrc. Run source ~/.bashrc or reopen the terminal.");
+    Ok(())
+}
 pub fn run() -> Result<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("Open slim menu in an interactive terminal".into());
@@ -284,6 +357,12 @@ pub fn run() -> Result<()> {
     if external {
         zellij::install()?
     }
+    for index in &selected {
+        let item = &items[*index];
+        if let Some(line) = hook_line(item.package) {
+            offer_hook(item.name, line)?;
+        }
+    }
     println!("\nTry these commands:");
     for i in selected {
         println!("  {:<15} {}", items[i].name, items[i].example)
@@ -301,5 +380,52 @@ mod tests {
             assert!(i.example.len() < 40);
             assert!(wrap(i.description, 43).len() <= 4)
         }
+    }
+
+    #[test]
+    fn hooks_are_opt_in_and_detected() {
+        assert_eq!(hook_line("atuin"), Some("eval \"$(atuin init bash)\""));
+        assert_eq!(hook_line("zoxide"), Some("eval \"$(zoxide init bash)\""));
+        assert_eq!(hook_line("tmux"), None);
+        assert_eq!(hook_line("zellij"), None);
+        let line = hook_line("atuin").unwrap();
+        assert!(has_hook("# comment\n  eval \"$(atuin init bash)\"  \n", line));
+        assert!(!has_hook("# eval \"$(atuin init bash)\"\n", line));
+        assert!(!has_hook("", line));
+    }
+
+    #[test]
+    fn append_hook_backs_up_and_appends() {
+        let home = env::temp_dir().join(format!("slim-hook-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).unwrap();
+        let original = "alias ll='ls -l'\n";
+        fs::write(home.join(".bashrc"), original).unwrap();
+        let line = hook_line("atuin").unwrap();
+        let backup = append_hook(&home, "Atuin", line).unwrap().expect("backup");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+        let updated = fs::read_to_string(home.join(".bashrc")).unwrap();
+        assert!(updated.starts_with(original));
+        assert!(updated.contains("# slim: Atuin"));
+        assert!(has_hook(&updated, line));
+        // A second hook must never clobber the first backup.
+        let line2 = hook_line("zoxide").unwrap();
+        let backup2 = append_hook(&home, "zoxide", line2).unwrap().expect("backup");
+        assert_ne!(backup, backup2);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn append_hook_creates_bashrc_when_missing() {
+        let home =
+            env::temp_dir().join(format!("slim-hook-test-missing-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).unwrap();
+        let line = hook_line("zoxide").unwrap();
+        assert_eq!(append_hook(&home, "zoxide", line).unwrap(), None);
+        let created = fs::read_to_string(home.join(".bashrc")).unwrap();
+        assert!(has_hook(&created, line));
+        let _ = fs::remove_dir_all(&home);
     }
 }

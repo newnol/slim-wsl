@@ -40,7 +40,7 @@ Prefer a manual install? Download the `.wsl` file for your edition and CPU (`amd
 
 Run `slim menu` or `slim setup` in a terminal of at least 72 columns by 20 rows. Move with the arrows or j/k. The right pane shows the language, purpose, source and an example. Press Space to toggle tools and stacks, Enter to review and y to install. Press q or Esc to exit. A plus marks an installed package or complete stack.
 
-APT packages are deduplicated. Zellij is downloaded separately from its official GitHub release, checked against a pinned SHA256 and installed at `~/.local/bin/zellij` without overwriting an existing file. The menu does not edit shell startup files. Run the displayed Bash hooks to activate Atuin or zoxide in the current session.
+APT packages are deduplicated. Zellij is downloaded separately from its official GitHub release, checked against a pinned SHA256 and installed at `~/.local/bin/zellij` without overwriting an existing file. After a confirmed install, the menu offers to append the Atuin or zoxide Bash hook to `~/.bashrc`, first keeping a timestamped backup that is never overwritten and skipping hooks already present. It makes no other startup-file changes.
 
 ## Inside Slim WSL
 
