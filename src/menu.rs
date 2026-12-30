@@ -250,14 +250,14 @@ fn has_hook(text: &str, line: &str) -> bool {
 /// Security: rejects symlinked .bashrc and uses O_EXCL for backup creation (R1 fix).
 fn append_hook(home: &Path, name: &str, line: &str) -> Result<Option<PathBuf>> {
     let bashrc = home.join(".bashrc");
-    
+
     // Security: reject symlinked .bashrc — don't follow it (R1 fix)
     if let Ok(meta) = fs::symlink_metadata(&bashrc) {
         if meta.file_type().is_symlink() {
             return Err("Refusing to modify symlinked ~/.bashrc".into());
         }
     }
-    
+
     let backup = if bashrc.is_file() {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -407,7 +407,10 @@ mod tests {
         assert_eq!(hook_line("tmux"), None);
         assert_eq!(hook_line("zellij"), None);
         let line = hook_line("atuin").unwrap();
-        assert!(has_hook("# comment\n  eval \"$(atuin init bash)\"  \n", line));
+        assert!(has_hook(
+            "# comment\n  eval \"$(atuin init bash)\"  \n",
+            line
+        ));
         assert!(!has_hook("# eval \"$(atuin init bash)\"\n", line));
         assert!(!has_hook("", line));
     }
@@ -428,7 +431,9 @@ mod tests {
         assert!(has_hook(&updated, line));
         // A second hook must never clobber the first backup.
         let line2 = hook_line("zoxide").unwrap();
-        let backup2 = append_hook(&home, "zoxide", line2).unwrap().expect("backup");
+        let backup2 = append_hook(&home, "zoxide", line2)
+            .unwrap()
+            .expect("backup");
         assert_ne!(backup, backup2);
         assert_eq!(fs::read_to_string(&backup).unwrap(), original);
         let _ = fs::remove_dir_all(&home);
@@ -436,8 +441,7 @@ mod tests {
 
     #[test]
     fn append_hook_creates_bashrc_when_missing() {
-        let home =
-            env::temp_dir().join(format!("slim-hook-test-missing-{}", std::process::id()));
+        let home = env::temp_dir().join(format!("slim-hook-test-missing-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         fs::create_dir_all(&home).unwrap();
         let line = hook_line("zoxide").unwrap();

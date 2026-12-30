@@ -115,8 +115,9 @@ fn fetch(overwrite: bool) -> Result<(), String> {
             .map_err(|e| format!("Cannot replace Zellij: {e}"))?;
         println!("Updated ~/.local/bin/zellij to {VERSION}.");
     } else {
-        fs::hard_link(scratch.0.join("zellij"), dir.join("zellij"))
-            .map_err(|e| format!("Cannot install Zellij without overwriting existing files: {e}"))?;
+        fs::hard_link(scratch.0.join("zellij"), dir.join("zellij")).map_err(|e| {
+            format!("Cannot install Zellij without overwriting existing files: {e}")
+        })?;
         println!("Installed ~/.local/bin/zellij. Run it directly or add ~/.local/bin to PATH.");
     }
     Ok(())

@@ -14,6 +14,12 @@ slim-wsl/
 │   ├── setup.rs            #   First-boot wizard (user account creation)
 │   ├── info.rs             #   slim info — edition/kernel/package count
 │   ├── doctor.rs           #   slim doctor — five read-only checks
+│   ├── audit.rs            #   slim audit — OSV.dev CVE scan
+│   ├── init.rs             #   slim init — guided setup wizard
+│   ├── stats.rs            #   slim stats — read-only system dashboard
+│   ├── report.rs           #   slim report — Markdown/HTML/JSON reports
+│   ├── completions.rs      #   slim completions — bash/zsh/fish scripts
+│   ├── output.rs           #   Shared atomic text-file replacement
 │   └── zellij.rs           #   Pinned Zellij download + SHA256 verification
 ├── tests/
 │   ├── cli.rs              #   CLI integration tests (no shell involved)
@@ -57,6 +63,11 @@ slim-wsl/
 | `slim menu` / `slim setup` | `menu.rs` | Only after confirmation |
 | `slim info` | `info.rs` | No |
 | `slim doctor` | `doctor.rs` | No (read-only, no network) |
+| `slim init` | `init.rs` | Only with `--apply` or interactive confirmation |
+| `slim stats` | `stats.rs` | No (read-only, no network) |
+| `slim audit` | `audit.rs` | No (network scan only) |
+| `slim report` | `report.rs` | No system changes; `--output` writes a file |
+| `slim completions` | `completions.rs` | Printing/preview is read-only; `install --apply` writes the script |
 | `slim list` | `profiles.rs` | No |
 | `slim profiles` | `profiles.rs` | No |
 | `slim install <profile>…` | `profiles.rs` | Only with `--apply` |
@@ -92,6 +103,14 @@ Runs as root on first boot (via the `slim-first-boot` argv[0] trick; `package.py
 
 - `info` reads `/etc/slim-release` (edition/version), `/etc/os-release`, `/proc/sys/kernel/osrelease` and counts `Status: … ok installed` stanzas in `/var/lib/dpkg/status`.
 - `doctor` runs five read-only checks with **no network**: WSL kernel (`/proc/sys/kernel/osrelease` contains "microsoft"), DNS (`/etc/resolv.conf` has a valid nameserver), APT/dpkg files exist, `/usr/local/bin` in `PATH`, root filesystem mounted `rw` (`/proc/mounts`).
+
+### Init, stats, reports and completions
+
+- `init.rs` reuses profile discovery/install and doctor checks. Interactive installs require confirmation; `--quick` and `--profile` preview unless `--apply` is explicit.
+- `stats.rs` reads `/proc`, `df` and `dpkg-query` without network access. JSON watch mode emits NDJSON so every refresh remains independently parseable.
+- `report.rs` reuses the audit, doctor, info, profile and rollback collectors. Each renderer escapes dynamic data for its format; file output refuses symlinks/non-regular targets and uses atomic replacement.
+- `completions.rs` generates bash, zsh and fish scripts from shared command tables. Unit tests compare the generated scripts with `completions/` and independently check the top-level command list.
+- `output.rs` provides create-new temp file + same-directory rename, including temp cleanup on failure, for atomic text output.
 
 ### Zellij — `zellij.rs`
 

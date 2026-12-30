@@ -72,7 +72,7 @@ pub fn all_profiles() -> BTreeMap<String, Profile> {
     }
     let discovered = discovery::discover();
     // Detect and warn about built-in overrides (security: S1)
-    for (name, _) in &discovered {
+    for name in discovered.keys() {
         if BUILTIN_PROFILES.iter().any(|(n, _)| n == name) {
             eprintln!(
                 "slim: WARNING: community profile {:?} overrides built-in profile. \
@@ -150,21 +150,25 @@ pub fn list() -> Result<(), String> {
     let present = installed()?;
     let profiles = all_profiles();
     let overrides = overridden_builtins();
-    
+
     println!(">>>_ Slim profiles  /  by newnol\n");
-    
+
     // Security warning: show overridden built-ins prominently (S1 fix)
     if !overrides.is_empty() {
         println!("  \x1b[1;31m⚠ SECURITY WARNING: built-in profile(s) overridden:\x1b[0m");
         for name in &overrides {
             if let Some(p) = profiles.get(name) {
-                let src = p.source.as_ref().map(|s| s.display().to_string()).unwrap_or_default();
+                let src = p
+                    .source
+                    .as_ref()
+                    .map(|s| s.display().to_string())
+                    .unwrap_or_default();
                 println!("    \x1b[1;31m  {} <- {}\x1b[0m", name, src);
             }
         }
         println!();
     }
-    
+
     for (name, profile) in &profiles {
         let missing: Vec<_> = profile
             .packages
@@ -174,12 +178,26 @@ pub fn list() -> Result<(), String> {
         let status = if missing.is_empty() {
             "ready".to_owned()
         } else {
-            format!("missing: {}", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))
+            format!(
+                "missing: {}",
+                missing
+                    .iter()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         };
         let origin = if profile.builtin {
             "built-in".to_string()
         } else {
-            format!("community: {}", profile.source.as_ref().map(|p| p.display().to_string()).unwrap_or_default())
+            format!(
+                "community: {}",
+                profile
+                    .source
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default()
+            )
         };
         println!(
             "  {name:12} {:>2}/{}  {status}  [{origin}]",
@@ -204,7 +222,11 @@ pub fn list() -> Result<(), String> {
             ),
         }
     } else {
-        println!("  {:12}   not installed (pinned {})", "zellij", zellij::VERSION);
+        println!(
+            "  {:12}   not installed (pinned {})",
+            "zellij",
+            zellij::VERSION
+        );
     }
     println!("\nPreview: slim install <profile>");
     println!("Community: slim profiles  (list all sources)");
@@ -215,21 +237,25 @@ pub fn list() -> Result<(), String> {
 pub fn profiles() -> Result<(), String> {
     let profiles = all_profiles();
     let overrides = overridden_builtins();
-    
+
     println!(">>>_ Available profiles  /  by newnol\n");
-    
+
     // Security warning: show overridden built-ins prominently (S1 fix)
     if !overrides.is_empty() {
         println!("\x1b[1;31m⚠ SECURITY WARNING: built-in profile(s) overridden by community files:\x1b[0m");
         for name in &overrides {
             if let Some(p) = profiles.get(name) {
-                let src = p.source.as_ref().map(|s| s.display().to_string()).unwrap_or_default();
+                let src = p
+                    .source
+                    .as_ref()
+                    .map(|s| s.display().to_string())
+                    .unwrap_or_default();
                 println!("  \x1b[1;31m  {} <- {}\x1b[0m", name, src);
             }
         }
         println!();
     }
-    
+
     println!("Built-in (compiled into slim):");
     for (name, profile) in profiles.iter().filter(|(_, p)| p.builtin) {
         println!("  {name:12}  {}", profile.packages.join(", "));
@@ -296,7 +322,11 @@ pub fn install(args: &[String]) -> Result<(), String> {
         // Security warning: warn when installing an overridden built-in (S1 fix)
         if overrides.contains(name) {
             if let Some(p) = profiles.get(name) {
-                let src = p.source.as_ref().map(|s| s.display().to_string()).unwrap_or_default();
+                let src = p
+                    .source
+                    .as_ref()
+                    .map(|s| s.display().to_string())
+                    .unwrap_or_default();
                 eprintln!(
                     "slim: \x1b[1;31mWARNING: {:?} is a community override of a built-in profile.\x1b[0m",
                     name
@@ -383,7 +413,11 @@ pub fn remove(args: &[String]) -> Result<(), String> {
         // Security warning: warn when removing an overridden built-in (S1 fix)
         if overrides.contains(name) {
             if let Some(p) = profiles.get(name) {
-                let src = p.source.as_ref().map(|s| s.display().to_string()).unwrap_or_default();
+                let src = p
+                    .source
+                    .as_ref()
+                    .map(|s| s.display().to_string())
+                    .unwrap_or_default();
                 eprintln!(
                     "slim: \x1b[1;31mWARNING: {:?} is a community override of a built-in profile.\x1b[0m",
                     name
@@ -501,8 +535,12 @@ mod tests {
         let git = &profiles["git"];
         assert!(git.builtin);
         assert_eq!(git.packages, vec!["git", "openssh-client"]);
-        assert!(profiles["dev"].packages.contains(&"build-essential".to_string()));
-        assert!(profiles["ai"].packages.contains(&"python3-sklearn".to_string()));
+        assert!(profiles["dev"]
+            .packages
+            .contains(&"build-essential".to_string()));
+        assert!(profiles["ai"]
+            .packages
+            .contains(&"python3-sklearn".to_string()));
         assert!(profiles["rust"].packages.contains(&"cargo".to_string()));
     }
 
@@ -536,6 +574,9 @@ mod tests {
         assert!(remove(&args(&[])).is_err());
         assert!(remove(&args(&["git", "--apply", "--dry-run"])).is_err());
         assert!(remove(&args(&["--force"])).is_err());
-        assert_eq!(parse(&args(&["zellij"])), Ok(Some((false, args(&["zellij"])))));
+        assert_eq!(
+            parse(&args(&["zellij"])),
+            Ok(Some((false, args(&["zellij"]))))
+        );
     }
 }

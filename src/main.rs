@@ -1,14 +1,19 @@
 #![forbid(unsafe_code)]
 mod audit;
+mod completions;
 mod discovery;
 mod doctor;
 mod export;
 mod info;
+mod init;
 mod menu;
+mod output;
 mod profile_cmd;
 mod profiles;
+mod report;
 mod rollback;
 mod setup;
+mod stats;
 mod zellij;
 use std::{
     env,
@@ -18,9 +23,12 @@ use std::{
 const HELP: &str = ">>>_  Slim WSL  /  by newnol
 
   slim menu               Pick tools and stacks interactively (alias: setup)
+  slim init               Guided first-time setup wizard
   slim info               Image, architecture, kernel and installed packages
   slim doctor             Read-only environment checks
+  slim stats              System dashboard: CPU, RAM, disk, network (--json, --watch N)
   slim audit              Scan installed packages for known CVEs (OSV.dev)
+  slim report             Security report: system, packages, CVEs (HTML/Markdown/JSON)
   slim list               Show profile readiness and missing packages
   slim profiles           List all profiles (built-in + community) and search paths
   slim profile SUBCMD     Manage profiles: new, lint, diff, show
@@ -32,6 +40,7 @@ const HELP: &str = ">>>_  Slim WSL  /  by newnol
   slim rollback latest    Preview rollback (add --apply to restore)
   slim update             Preview APT refresh, upgrade and Zellij check (add --apply to run)
   slim clean              Preview APT archive cleanup (add --apply to run)
+  slim completions SHELL  Generate shell completions (bash|zsh|fish)
 
   Profiles: dev  ai  python  node  git  rust  go  + community (.profile files)
   Extras: zellij (pinned GitHub release, SHA256 verified)
@@ -59,10 +68,14 @@ fn run(args: &[String]) -> Result<(), String> {
         "install" => return profiles::install(rest),
         "remove" => return profiles::remove(rest),
         "audit" => return audit::run(rest),
+        "stats" => return stats::run(rest),
+        "report" => return report::run(rest),
         "export" => return export::run_export(rest),
         "import" => return export::run_import(rest),
         "profile" => return profile_cmd::run(rest),
         "rollback" => return rollback::run(rest),
+        "init" => return init::run(rest),
+        "completions" => return completions::run(rest),
         "update" | "clean" => {
             let apply = match rest {
                 [] => false,
@@ -85,7 +98,10 @@ fn run(args: &[String]) -> Result<(), String> {
                 match zellij::installed_version() {
                     Some(v) if v == zellij::VERSION => println!("zellij {v} is up to date"),
                     Some(v) => {
-                        println!("zellij {v} -> {} from GitHub (SHA256 verified)", zellij::VERSION);
+                        println!(
+                            "zellij {v} -> {} from GitHub (SHA256 verified)",
+                            zellij::VERSION
+                        );
                         if apply {
                             zellij::update()?;
                         }

@@ -152,7 +152,11 @@ fn new(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("cannot create {}: {e}", path.display()))?;
     file.write_all(render_profile(name, &packages).as_bytes())
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    println!("\nCreated {} ({} packages):", path.display(), packages.len());
+    println!(
+        "\nCreated {} ({} packages):",
+        path.display(),
+        packages.len()
+    );
     for pkg in &packages {
         println!("  {pkg}");
     }
@@ -471,8 +475,7 @@ mod tests {
 
     #[test]
     fn diff_deduplicates_and_handles_empty() {
-        let (only_a, only_b, common) =
-            diff_packages(&strings(&["git", "git"]), &strings(&["git"]));
+        let (only_a, only_b, common) = diff_packages(&strings(&["git", "git"]), &strings(&["git"]));
         assert!(only_a.is_empty());
         assert!(only_b.is_empty());
         assert_eq!(common, strings(&["git"]));

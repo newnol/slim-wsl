@@ -81,7 +81,8 @@ fn json_escape(s: &str) -> String {
 
 /// Extracts a string field from a JSON object. Lenient by design: it reads
 /// back the meta.json files this module writes, for display purposes only.
-fn json_field(content: &str, key: &str) -> Option<String> {
+/// `pub(crate)`: also used by `slim report` (report.rs) for snapshot history.
+pub(crate) fn json_field(content: &str, key: &str) -> Option<String> {
     let pat = format!("\"{key}\"");
     let start = content.find(&pat)? + pat.len();
     let rest = content[start..].trim_start();
@@ -144,7 +145,8 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 /// Civil date (year, month, day) for a count of days since 1970-01-01.
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
+/// `pub(crate)`: also used by `slim report` (report.rs) for UTC timestamps.
+pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = z - era * 146097; // [0, 146096]
@@ -262,7 +264,9 @@ fn parse_manual(text: &str) -> Result<BTreeSet<String>, String> {
             continue;
         }
         if !valid_manual_name(name) {
-            return Err(format!("unexpected package name in apt-mark output: {name:?}"));
+            return Err(format!(
+                "unexpected package name in apt-mark output: {name:?}"
+            ));
         }
         set.insert(name.to_string());
     }
@@ -543,7 +547,10 @@ fn rollback_command(name: &str, apply: bool) -> Result<(), String> {
     if !to_install.is_empty() {
         println!("\n  reinstall (removed after the snapshot):");
         println!("    sudo apt-get update");
-        println!("    sudo apt-get install --no-remove {}", to_install.join(" "));
+        println!(
+            "    sudo apt-get install --no-remove {}",
+            to_install.join(" ")
+        );
     }
     println!("\n  Dependencies stay installed; inspect orphans with apt-get autoremove --dry-run");
     if !apply {
@@ -661,7 +668,11 @@ mod tests {
     fn fake_snapshot(base: &Path, name: &str, manual: &str) -> PathBuf {
         let dir = base.join(name);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("status"), "Package: x\nStatus: install ok installed\n").unwrap();
+        fs::write(
+            dir.join("status"),
+            "Package: x\nStatus: install ok installed\n",
+        )
+        .unwrap();
         fs::write(dir.join("manual.txt"), manual).unwrap();
         fs::write(
             dir.join("meta.json"),
@@ -775,8 +786,14 @@ mod tests {
         let status = tmp.path().join("status");
         fs::write(&status, "Package: git\nStatus: install ok installed\n").unwrap();
         let now = UNIX_EPOCH + Duration::from_secs(1_767_066_540);
-        let dir =
-            snapshot_into(&base, &status, "git\ncurl\n", "slim install git --apply", now).unwrap();
+        let dir = snapshot_into(
+            &base,
+            &status,
+            "git\ncurl\n",
+            "slim install git --apply",
+            now,
+        )
+        .unwrap();
         assert_eq!(
             dir.file_name().and_then(|n| n.to_str()),
             Some("20251230-034900")
@@ -811,7 +828,10 @@ mod tests {
         // Both are listed, oldest first, and manual.txt round-trips.
         assert_eq!(list_in(&base).unwrap(), vec![dir.clone(), dir2.clone()]);
         let pkgs = parse_manual(&fs::read_to_string(dir.join("manual.txt")).unwrap()).unwrap();
-        assert_eq!(pkgs, BTreeSet::from(["git".to_string(), "curl".to_string()]));
+        assert_eq!(
+            pkgs,
+            BTreeSet::from(["git".to_string(), "curl".to_string()])
+        );
     }
 
     #[test]
@@ -823,7 +843,7 @@ mod tests {
         fs::write(base.join("not-a-dir"), "x").unwrap();
         fs::create_dir_all(base.join("random-dir")).unwrap();
         fs::create_dir_all(base.join("20251230-034901")).unwrap(); // no meta.json
-        // A symlinked directory must not be followed (same rule as discovery.rs).
+                                                                   // A symlinked directory must not be followed (same rule as discovery.rs).
         #[cfg(unix)]
         std::os::unix::fs::symlink(&valid, base.join("20251230-034902")).unwrap();
         // A symlinked meta.json does not make a directory a snapshot.

@@ -31,9 +31,10 @@ const CURL_MAX_TIME: &str = "30";
 const SUMMARY_MAX: usize = 160;
 
 /// Vulnerability severity, declared in ascending order so `>=` means
-/// "at least as severe as".
+/// "at least as severe as". `pub(crate)` so `slim report` (report.rs) can
+/// reuse the scan results.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Severity {
+pub(crate) enum Severity {
     Unknown,
     Low,
     Medium,
@@ -42,7 +43,7 @@ enum Severity {
 }
 
 impl Severity {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Severity::Unknown => "UNKNOWN",
             Severity::Low => "LOW",
@@ -87,9 +88,21 @@ fn severity_from_cvss(vector: &str) -> Severity {
             "VI" => i = Some(value),
             "VA" => a = Some(value),
             // CVSS v4 subsequent system metrics (SC/SI/SA) — also count as impact
-            "SC" => { if c.is_none() { c = Some(value); } },
-            "SI" => { if i.is_none() { i = Some(value); } },
-            "SA" => { if a.is_none() { a = Some(value); } },
+            "SC" => {
+                if c.is_none() {
+                    c = Some(value);
+                }
+            }
+            "SI" => {
+                if i.is_none() {
+                    i = Some(value);
+                }
+            }
+            "SA" => {
+                if a.is_none() {
+                    a = Some(value);
+                }
+            }
             _ => {}
         }
     }
@@ -123,15 +136,31 @@ struct Vuln {
 }
 
 /// A vulnerability attached to one installed binary package.
+/// `pub(crate)` so `slim report` (report.rs) can reuse the scan results.
 #[derive(Debug, Clone, PartialEq)]
-struct Finding {
-    package: String,
-    source: String,
-    version: String,
-    id: String,
-    cve: String,
-    severity: Severity,
-    summary: String,
+pub(crate) struct Finding {
+    pub(crate) package: String,
+    pub(crate) source: String,
+    pub(crate) version: String,
+    pub(crate) id: String,
+    pub(crate) cve: String,
+    pub(crate) severity: Severity,
+    pub(crate) summary: String,
+}
+
+/// Outcome of a full CVE scan of all installed packages, shared with
+/// `slim report` (report.rs). `findings` is sorted by severity (desc),
+/// then package, then CVE — same order `slim audit` prints.
+#[derive(Debug)]
+pub(crate) struct Scan {
+    /// Installed packages that were scanned.
+    pub(crate) total: usize,
+    /// Unique source packages behind the scanned binary packages.
+    pub(crate) unique_sources: usize,
+    /// OSV queries that failed (the scan is incomplete when > 0).
+    pub(crate) failed: usize,
+    /// All findings, unfiltered by severity.
+    pub(crate) findings: Vec<Finding>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -153,14 +182,18 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
             "--severity" => {
                 let level = iter.next().ok_or("missing value for --severity")?;
                 opts.severity = Severity::from_level(level).ok_or_else(|| {
-                    format!("unknown severity level: {level:?} (expected critical|high|medium|low|all)")
+                    format!(
+                        "unknown severity level: {level:?} (expected critical|high|medium|low|all)"
+                    )
                 })?;
             }
             "-h" | "--help" => return Ok(None),
             flag if flag.starts_with("--severity=") => {
                 let level = &flag["--severity=".len()..];
                 opts.severity = Severity::from_level(level).ok_or_else(|| {
-                    format!("unknown severity level: {level:?} (expected critical|high|medium|low|all)")
+                    format!(
+                        "unknown severity level: {level:?} (expected critical|high|medium|low|all)"
+                    )
                 })?;
             }
             flag if flag.starts_with('-') => return Err(format!("unknown flag: {flag}")),
@@ -179,7 +212,10 @@ fn installed_packages() -> Result<Vec<InstalledPkg>, String> {
         _ => return Err("Unsupported architecture".into()),
     };
     let out = Command::new("/usr/bin/dpkg-query")
-        .args(["-W", "-f=${Package}\\t${Architecture}\\t${Status}\\t${Version}\\n"])
+        .args([
+            "-W",
+            "-f=${Package}\\t${Architecture}\\t${Status}\\t${Version}\\n",
+        ])
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
@@ -310,7 +346,9 @@ fn resolve_source(
     let source = match http_get(&url, limiter) {
         Ok(html) => parse_source_package(&html).unwrap_or_else(|| pkg.to_owned()),
         Err(e) => {
-            eprintln!("slim: warning: source lookup failed for {pkg} ({e}); assuming source = {pkg}");
+            eprintln!(
+                "slim: warning: source lookup failed for {pkg} ({e}); assuming source = {pkg}"
+            );
             pkg.to_owned()
         }
     };
@@ -326,11 +364,7 @@ fn osv_query_body(source: &str, version: &str) -> String {
     )
 }
 
-fn query_osv(
-    source: &str,
-    version: &str,
-    limiter: &mut RateLimiter,
-) -> Result<Vec<Vuln>, String> {
+fn query_osv(source: &str, version: &str, limiter: &mut RateLimiter) -> Result<Vec<Vuln>, String> {
     let body = osv_query_body(source, version);
     let text = http_post_json(OSV_QUERY_URL, &body, limiter)?;
     parse_osv_vulns(&text)
@@ -552,11 +586,12 @@ fn json_report(
     out
 }
 
-pub fn run(args: &[String]) -> Result<(), String> {
-    let Some(opts) = parse_args(args)? else {
-        println!("{HELP}");
-        return Ok(());
-    };
+/// Runs the full CVE scan (dpkg-query + packages.debian.org + OSV.dev) and
+/// returns the raw, unfiltered results. Shared with `slim report`
+/// (report.rs); `run` below adds argument parsing, severity filtering,
+/// printing and the exit code. Progress goes to stderr so callers can
+/// capture or redirect stdout cleanly.
+pub(crate) fn scan() -> Result<Scan, String> {
     let pkgs = installed_packages()?;
     let mut limiter = RateLimiter::new(RATE_LIMIT);
     let mut source_cache: HashMap<String, String> = HashMap::new();
@@ -566,9 +601,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let total = pkgs.len();
 
     for (i, pkg) in pkgs.iter().enumerate() {
-        eprintln!("slim: audit [{}/{total}] {} {}", i + 1, pkg.name, pkg.version);
+        eprintln!(
+            "slim: audit [{}/{total}] {} {}",
+            i + 1,
+            pkg.name,
+            pkg.version
+        );
         if !valid_pkg_name(&pkg.name) {
-            eprintln!("slim: warning: skipping package with invalid name {:?}", pkg.name);
+            eprintln!(
+                "slim: warning: skipping package with invalid name {:?}",
+                pkg.name
+            );
             continue;
         }
         let source = resolve_source(&pkg.name, &mut source_cache, &mut limiter);
@@ -608,6 +651,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .then_with(|| a.cve.cmp(&b.cve))
     });
     let unique_sources = source_cache.values().collect::<BTreeSet<_>>().len();
+    Ok(Scan {
+        total,
+        unique_sources,
+        failed,
+        findings,
+    })
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let Some(opts) = parse_args(args)? else {
+        println!("{HELP}");
+        return Ok(());
+    };
+    let Scan {
+        total,
+        unique_sources,
+        failed,
+        findings,
+    } = scan()?;
     let reported = filter_by_severity(&findings, opts.severity);
     let critical_high = count_critical_high(&findings);
 
@@ -1132,8 +1194,14 @@ mod tests {
 
     #[test]
     fn source_package_missing_or_malformed() {
-        assert_eq!(parse_source_package("<html><body>Error</body></html>"), None);
-        assert_eq!(parse_source_package("<div id=\"psource\">no link</div>"), None);
+        assert_eq!(
+            parse_source_package("<html><body>Error</body></html>"),
+            None
+        );
+        assert_eq!(
+            parse_source_package("<div id=\"psource\">no link</div>"),
+            None
+        );
         // Invalid charset in the href must be rejected.
         let html = "<div id=\"psource\"><a href=\"/source/trixie/bad;name\">x</a></div>";
         assert_eq!(parse_source_package(html), None);
@@ -1175,7 +1243,10 @@ mod tests {
         assert_eq!(vulns[0].id, "DEBIAN-CVE-2023-5363");
         assert_eq!(vulns[0].cve, "CVE-2023-5363");
         assert_eq!(vulns[0].severity, Severity::Critical);
-        assert_eq!(vulns[0].summary, "Issue summary: A bug has been identified.");
+        assert_eq!(
+            vulns[0].summary,
+            "Issue summary: A bug has been identified."
+        );
 
         // CVE taken from aliases; no severity field -> UNKNOWN; summary field used.
         assert_eq!(vulns[1].id, "DLA-4795-1");
@@ -1202,10 +1273,7 @@ mod tests {
         let body = osv_query_body("openssl", "3.0.11-1~deb12u2");
         let parsed = parse_json(&body).unwrap();
         let package = parsed.get("package").unwrap();
-        assert_eq!(
-            package.get("name").and_then(Json::as_str),
-            Some("openssl")
-        );
+        assert_eq!(package.get("name").and_then(Json::as_str), Some("openssl"));
         assert_eq!(
             package.get("ecosystem").and_then(Json::as_str),
             Some("Debian")
@@ -1218,8 +1286,14 @@ mod tests {
 
     #[test]
     fn cve_extraction_from_ids() {
-        assert_eq!(cve_from_id("DEBIAN-CVE-2023-5363"), Some("CVE-2023-5363".to_owned()));
-        assert_eq!(cve_from_id("CVE-2024-0727"), Some("CVE-2024-0727".to_owned()));
+        assert_eq!(
+            cve_from_id("DEBIAN-CVE-2023-5363"),
+            Some("CVE-2023-5363".to_owned())
+        );
+        assert_eq!(
+            cve_from_id("CVE-2024-0727"),
+            Some("CVE-2024-0727".to_owned())
+        );
         assert_eq!(cve_from_id("DSA-1234-1"), None);
         assert_eq!(cve_from_id("DLA-4795-1"), None);
     }
@@ -1359,11 +1433,7 @@ mod tests {
         let empty = json_report(3, 3, 0, &opts, &[], 0, 0);
         let parsed = parse_json(&empty).unwrap();
         assert_eq!(
-            parsed
-                .get("findings")
-                .and_then(Json::as_arr)
-                .unwrap()
-                .len(),
+            parsed.get("findings").and_then(Json::as_arr).unwrap().len(),
             0
         );
         assert_eq!(parsed.get("critical_high_found"), Some(&Json::Num(0.0)));

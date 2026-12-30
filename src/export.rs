@@ -25,7 +25,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const EXPORT_HELP: &str = "usage: slim export [--output <path>] [--minimal] [--name <name>] [--force]\n\
+const EXPORT_HELP: &str =
+    "usage: slim export [--output <path>] [--minimal] [--name <name>] [--force]\n\
      Export installed packages as a .profile file (one package per line).\n\
      --minimal        only packages from known profiles, not all system packages\n\
      --name <name>    profile label written into the file header\n\
@@ -63,14 +64,18 @@ fn parse_export_args(args: &[String]) -> Result<Option<ExportOptions>, String> {
             "--minimal" => opts.minimal = true,
             "--force" => opts.force = true,
             "--output" => {
-                let value = iter.next().ok_or_else(|| "--output requires a path".to_string())?;
+                let value = iter
+                    .next()
+                    .ok_or_else(|| "--output requires a path".to_string())?;
                 if value.is_empty() || value.starts_with('-') {
                     return Err("--output requires a path".into());
                 }
                 opts.output = Some(value.clone());
             }
             "--name" => {
-                let value = iter.next().ok_or_else(|| "--name requires a name".to_string())?;
+                let value = iter
+                    .next()
+                    .ok_or_else(|| "--name requires a name".to_string())?;
                 if value.is_empty() || value.starts_with('-') {
                     return Err("--name requires a name".into());
                 }
@@ -246,8 +251,7 @@ impl Drop for Scratch {
 
 /// Reads a profile file with a size cap; rejects non-files and non-UTF-8 data.
 fn read_profile_file(path: &Path) -> Result<String, String> {
-    let meta =
-        fs::metadata(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let meta = fs::metadata(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     if !meta.is_file() {
         return Err(format!("{} is not a regular file", path.display()));
     }
@@ -433,7 +437,9 @@ mod tests {
 
     #[test]
     fn import_args_parsing() {
-        let opts = parse_import_args(&args(&["stack.profile"])).unwrap().unwrap();
+        let opts = parse_import_args(&args(&["stack.profile"]))
+            .unwrap()
+            .unwrap();
         assert_eq!(
             opts,
             ImportOptions {
@@ -441,10 +447,9 @@ mod tests {
                 apply: false
             }
         );
-        let opts =
-            parse_import_args(&args(&["https://example.com/s.profile", "--apply"]))
-                .unwrap()
-                .unwrap();
+        let opts = parse_import_args(&args(&["https://example.com/s.profile", "--apply"]))
+            .unwrap()
+            .unwrap();
         assert!(opts.apply);
         assert_eq!(opts.source, "https://example.com/s.profile");
         assert_eq!(parse_import_args(&args(&["--help"])), Ok(None));

@@ -7,13 +7,40 @@ const OS_RELEASE: &str = "/etc/os-release";
 const DPKG_STATUS: &str = "/var/lib/dpkg/status";
 const KERNEL_RELEASE: &str = "/proc/sys/kernel/osrelease";
 
+/// System summary, shared with `slim report` (report.rs).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SystemInfo {
+    pub(crate) edition: String,
+    pub(crate) version: String,
+    pub(crate) base: String,
+    pub(crate) kernel: String,
+    pub(crate) arch: String,
+    pub(crate) packages: usize,
+}
+
+/// Collects edition, base system, kernel, architecture and package count.
+pub(crate) fn system_info() -> SystemInfo {
+    let (edition, version) = edition();
+    SystemInfo {
+        edition,
+        version,
+        base: base_system(),
+        kernel: kernel(),
+        arch: arch().to_string(),
+        packages: packages(),
+    }
+}
+
 /// Print edition, base system, kernel and installed package count.
 pub fn show() {
-    let (edition, version) = edition();
-    println!(">>>_ Slim WSL {version} ({edition})  /  by newnol");
-    println!("{} · {}", base_system(), arch());
-    println!("Kernel {}", kernel());
-    println!("{} packages installed", packages());
+    let info = system_info();
+    println!(
+        ">>>_ Slim WSL {} ({})  /  by newnol",
+        info.version, info.edition
+    );
+    println!("{} · {}", info.base, info.arch);
+    println!("Kernel {}", info.kernel);
+    println!("{} packages installed", info.packages);
 }
 
 fn read(path: &str) -> String {

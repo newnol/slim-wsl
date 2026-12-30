@@ -64,6 +64,10 @@ Slim Core used less disk and process memory than the official Debian image and r
 - 🖥️ **x64 and ARM64** — six variants built on native runners
 - 📅 **Weekly fresh builds** — every Monday 04:23 UTC from Debian stable, updates and security repositories
 - 🩺 **Self-diagnosis** — `slim doctor` runs five read-only checks with no network requests
+- 🧭 **Guided setup** — `slim init` recommends profiles; non-interactive mode previews until `--apply`
+- 📊 **Live dashboard** — `slim stats` reports CPU, RAM, disk and network without network access
+- 📄 **Portable reports** — `slim report` renders Markdown, HTML or JSON, with an optional `--no-cve` offline mode
+- 🐚 **Shell completions** — `slim completions bash|zsh|fish` generates completions for the full CLI
 
 ## 📦 Choose an edition
 
@@ -84,6 +88,10 @@ Starting with v0.3.0, every edition includes a native Rust CLI and a first-boot 
 ```bash
 slim info                 # edition, kernel, architecture and package count
 slim doctor               # five read-only checks; no network requests
+slim init --quick         # preview the dev setup (add --apply to install)
+slim stats                # read-only CPU, RAM, disk and network dashboard
+slim report --no-cve      # offline Markdown report (HTML/JSON also available)
+slim completions bash     # generate Bash completions (zsh/fish also available)
 slim list                 # packages missing from each profile, plus Zellij
 slim profiles             # list all profiles (built-in + community) and search paths
 slim install rust git     # preview changes without sudo
@@ -101,6 +109,13 @@ Profiles: **dev**, **ai**, **git**, **python**, **node**, **rust**, **go**. Zell
 Run `slim menu` or `slim setup` in a terminal of at least 72 columns by 20 rows. Move with the arrows or j/k. The right pane shows the language, purpose, source and an example. Press Space to toggle tools and stacks, Enter to review and y to install. Press q or Esc to exit. A plus marks an installed package or complete stack.
 
 APT packages are deduplicated. Zellij is downloaded separately from its official GitHub release, checked against a pinned SHA256 and installed at `~/.local/bin/zellij` without overwriting an existing file. After a confirmed install, the menu offers to append the Atuin or zoxide Bash hook to `~/.bashrc`, first keeping a timestamped backup that is never overwritten and skipping hooks already present. It makes no other startup-file changes.
+
+## 🧭 Init, stats, reports and completions
+
+- `slim init` runs an interactive recommendation wizard. `slim init --quick` selects the Dev profile and `slim init --profile NAME` selects one profile; both preview by default, and `--apply` / `--dry-run` are valid only in these non-interactive modes.
+- `slim stats` is read-only and makes no network requests. Use `--json` for machine-readable output or `--watch N` to refresh every N seconds; combining them emits one JSON object per line (NDJSON).
+- `slim report` writes Markdown to stdout by default. `--format html|json`, `--title` and `--output` customize the report; `--no-cve` skips the OSV.dev network scan. An existing output file requires `--force`, and replacement is atomic.
+- `slim completions bash|zsh|fish` prints a completion script. `slim completions install [SHELL]` previews the standard per-user target by default (same as `--dry-run`); `--apply` creates or replaces the file.
 
 ## 🧩 Community profiles (extensible)
 

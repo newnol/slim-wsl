@@ -1,11 +1,16 @@
 use std::process::Command;
 
 fn cli(args: &[&str], success: bool) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_slim"))
-        .args(args)
-        .env_clear()
-        .output()
-        .unwrap();
+    cli_env(args, success, None)
+}
+
+fn cli_env(args: &[&str], success: bool, home: Option<&str>) -> String {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_slim"));
+    command.args(args).env_clear();
+    if let Some(home) = home {
+        command.env("HOME", home);
+    }
+    let output = command.output().unwrap();
     assert_eq!(output.status.success(), success, "{args:?}: {output:?}");
     String::from_utf8(if success {
         output.stdout
@@ -21,6 +26,25 @@ fn discover_commands_without_a_shell() {
     assert!(cli(&["--version"], true).contains(env!("CARGO_PKG_VERSION")));
     assert!(cli(&["install", "--help"], true).contains("--dry-run"));
     assert!(cli(&["remove", "--help"], true).contains("--dry-run"));
+    for cmd in ["init", "stats", "report", "completions"] {
+        let help = cli(&[cmd, "--help"], true);
+        assert!(help.starts_with("usage: slim "), "{cmd}: {help}");
+    }
+}
+
+#[test]
+fn new_read_only_commands_emit_json() {
+    let stats = cli_env(&["stats", "--json"], true, None);
+    assert!(stats.contains("\"cpu\": {"), "{stats}");
+    assert!(stats.contains("\"network\": ["), "{stats}");
+
+    let report = cli_env(
+        &["report", "--format", "json", "--no-cve"],
+        true,
+        Some("/nonexistent"),
+    );
+    assert!(report.contains("\"system\": {"), "{report}");
+    assert!(report.contains("\"cve\": null"), "{report}");
 }
 
 #[test]
@@ -56,6 +80,14 @@ fn malformed_requests_are_rejected() {
         &["update", "--dry-run", "--apply"],
         &["doctor", "--apply"],
         &["info", "--apply"],
+        &["init", "--apply"],
+        &["init", "--dry-run"],
+        &["stats", "--bogus"],
+        &["stats", "--watch", "0"],
+        &["report", "--format", "pdf"],
+        &["report", "--output"],
+        &["completions", "powershell"],
+        &["completions", "bash", "extra"],
         &["--unknown"],
     ] {
         assert!(cli(args, false).starts_with("slim: "));

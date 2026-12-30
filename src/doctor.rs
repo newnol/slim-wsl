@@ -14,9 +14,11 @@ fn root_rw(text: &str) -> bool {
                 .is_some_and(|flags| flags.split(',').any(|s| s == "rw"))
     })
 }
-pub fn run() -> Result<(), String> {
+/// The read-only environment checks, shared with `slim report` (report.rs).
+/// Each entry is `(name, passed, hint)`; `hint` explains how to fix a failure.
+pub(crate) fn checks() -> [(&'static str, bool, &'static str); 5] {
     let read = |p| fs::read_to_string(p).unwrap_or_default();
-    let checks = [
+    [
         (
             "WSL kernel",
             read("/proc/sys/kernel/osrelease")
@@ -45,9 +47,12 @@ pub fn run() -> Result<(), String> {
             root_rw(&read("/proc/mounts")),
             "Check root mount options and disk health",
         ),
-    ];
+    ]
+}
+
+pub fn run() -> Result<(), String> {
     let mut failed = 0;
-    for (name, ok, hint) in checks {
+    for (name, ok, hint) in checks() {
         if ok {
             println!("  [ok] {name}")
         } else {
