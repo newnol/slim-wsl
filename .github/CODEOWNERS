@@ -14,3 +14,6 @@
 /src/discovery.rs @newnol
 /src/profiles.rs @newnol
 /src/main.rs @newnol
+
+/.github/ @newnol
+/SECURITY.md @newnol
