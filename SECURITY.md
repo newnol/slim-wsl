@@ -21,8 +21,8 @@ Notes:
 
 **Please do not open a public GitHub issue for security vulnerabilities.**
 
-1. **Preferred:** use [GitHub Private Vulnerability Reporting](https://github.com/newnol/slim-wsl/security/advisories/new) (Security tab → "Report a vulnerability"). This notifies the maintainers privately.
-2. **Alternative:** if private reporting is unavailable, open a [GitHub issue](https://github.com/newnol/slim-wsl/issues) titled "Security report (private)" **without** sensitive details, and a maintainer will contact you to coordinate a private channel.
+1. **Preferred:** use [GitHub Private Vulnerability Reporting](https://github.com/newsoc-labs/slim-wsl/security/advisories/new) (Security tab → "Report a vulnerability"). This notifies the maintainers privately.
+2. **Alternative:** if private reporting is unavailable, open a [GitHub issue](https://github.com/newsoc-labs/slim-wsl/issues) titled "Security report (private)" **without** sensitive details, and a maintainer will contact you to coordinate a private channel.
 
 Please include:
 
@@ -62,17 +62,17 @@ Please include:
 
 ### CI/CD scanning
 
-Three independent vulnerability scanners run on every relevant PR, every push to `main`, and weekly (Mondays 04:23 UTC):
+The following scanners run on PRs, pushes to `main`, and weekly (Mondays 04:23 UTC); WSL image scanning runs for image builds:
 
 | Scanner | Vendor | Targets |
 | --- | --- | --- |
-| [Grype](https://github.com/anchore/grype) v0.80.1 | Anchore | Community profile packages, Rust binary, SBOM, built WSL images |
-| [Trivy](https://github.com/aquasecurity/trivy) 0.58.1 | Aqua Security | Community profile packages, Rust binary, SBOM, built WSL images |
+| [Grype](https://github.com/anchore/grype) v0.124.0 | Anchore | Rust binary SBOM and installed Debian package SBOM |
+| [Trivy](https://github.com/aquasecurity/trivy) 0.77.0 | Aqua Security | Rust binary SBOM and installed Debian package SBOM |
 | [OSV.dev](https://osv.dev) | Google | Community profile packages (via `tools/validate_profiles.py`) |
 
 - **SBOMs** — SPDX and CycloneDX bills of materials are generated (via [Syft](https://github.com/anchore/syft)) for the Rust binary and every built WSL image, and uploaded as release artifacts.
 - **Trusted validator** — community profile PRs are validated by `tools/validate_profiles.py` checked out from the **base branch**, so a PR cannot modify the script that validates it.
-- **CODEOWNERS** — security-critical files (`src/main.rs`, `src/profiles.rs`, `src/discovery.rs`, `tools/validate_profiles.py`, `.github/workflows/`) require maintainer review before merging.
+- **CODEOWNERS** — security-critical files (`src/main.rs`, `src/profiles.rs`, `src/discovery.rs`, `tools/validate_profiles.py`, `.github/workflows/`) identify files for maintainer review; enforcement requires an active branch ruleset.
 - **Binary size budget** — the release binary must stay under 1 MiB, limiting attack surface and making review tractable.
 
 ### Profile discovery hardening
@@ -89,7 +89,7 @@ Being transparent about what Slim WSL is **not**:
 
 - **Not a sandbox.** Drive mounts, Windows interop and WSL-managed DNS are on. `systemd`, `/etc/fstab` processing and Windows PATH injection are off, but this is a convenience distribution, not a security boundary.
 - **Builds are not bit-for-bit reproducible** — they use current Debian repositories, so package versions (and hashes) vary between builds. Each release ships per-image package lists and Debian source links for auditability.
-- **Debian packages retain their own licenses and security posture** — see `/usr/share/doc/*/copyright` inside the image. Slim WSL's scanning covers known CVEs at build time; new CVEs are addressed via `apt upgrade` inside the installation.
+- **Debian packages retain their own licenses and security posture** — see `/usr/share/doc/*/copyright` inside the image. Slim WSL's scans block fixable HIGH/CRITICAL findings in the built package SBOM; OSV validates proposed community packages; new CVEs are addressed via `apt upgrade` inside the installation.
 - **The smoke test runs images as root** — only build and test images you trust.
 
 ## Scope

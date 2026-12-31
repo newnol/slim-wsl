@@ -1,264 +1,78 @@
 name: Security Scan
-
 on:
   pull_request:
-    paths:
-      - 'community/profiles/**'
-      - 'src/**'
-      - 'Cargo.lock'
-      - '.github/workflows/security-scan.yml'
+    branches: [main]
   push:
     branches: [main]
   schedule:
-    # Weekly scan on Monday 04:23 UTC (same as image builds)
     - cron: '23 4 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
-  security-events: write
 
-env:
-  GRYPE_VERSION: "v0.80.1"
-  TRIVY_VERSION: "0.58.1"
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  # === Scan community profile packages ===
   scan-profiles:
+    name: Validate community packages via OSV
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      # actions/checkout v6.1.0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Set up Python
-        # actions/setup-python v6.3.0
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
+      # Package names alone are not a filesystem or package SBOM.
+      - name: Validate package names, existence and known CVEs
+        run: python3 tools/validate_profiles.py --dir community/profiles --verbose
 
-      # --- Grype scan ---
-      - name: Install Grype
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | \
-            sh -s -- -b /usr/local/bin ${{ env.GRYPE_VERSION }}
-          grype version
-
-      - name: Extract packages from profiles
-        id: extract
-        run: |
-          # Extract all unique package names from community profiles
-          packages=$(cat community/profiles/*.profile | \
-            grep -v '^#' | grep -v '^$' | \
-            sed 's/#.*//' | tr -d ' ' | sort -u | \
-            tr '\n' ',' | sed 's/,$//')
-          echo "packages=$packages" >> "$GITHUB_OUTPUT"
-          echo "Found packages: $packages"
-
-      - name: Grype scan community packages
-        run: |
-          # Create a directory with package list for Grype to scan
-          mkdir -p /tmp/grype-scan
-          for pkg in ${{ steps.extract.outputs.packages }}; do
-            echo "$pkg" >> /tmp/grype-scan/packages.txt
-          done
-          # Scan using Grype's directory scan mode
-          grype dir:/tmp/grype-scan \
-            --output json \
-            --file /tmp/grype-results.json \
-            --fail-on high \
-            || true
-          # Also produce table output for summary
-          grype dir:/tmp/grype-scan --output table || true
-
-      - name: Upload Grype results
-        # actions/upload-artifact v6.0.0
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: grype-profile-scan
-          path: /tmp/grype-results.json
-          retention-days: 30
-
-      # --- Trivy scan ---
-      - name: Install Trivy
-        run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | \
-            sh -s -- -b /usr/local/bin v${{ env.TRIVY_VERSION }}
-          trivy version
-
-      - name: Trivy scan community packages
-        run: |
-          # Create a minimal filesystem scan target
-          mkdir -p /tmp/trivy-scan
-          # Trivy can scan SBOM or do a filesystem scan
-          # For package scanning, we use the vulnerability database directly
-          trivy filesystem \
-            --format json \
-            --output /tmp/trivy-results.json \
-            --severity HIGH,CRITICAL \
-            --exit-code 0 \
-            /tmp/trivy-scan || true
-          trivy filesystem \
-            --format table \
-            --severity HIGH,CRITICAL \
-            /tmp/trivy-scan || true
-
-      - name: Upload Trivy results
-        # actions/upload-artifact v6.0.0
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: trivy-profile-scan
-          path: /tmp/trivy-results.json
-          retention-days: 30
-
-      # --- OSV.dev scan (existing validator) ---
-      - name: OSV.dev scan via validator
-        run: |
-          python3 tools/validate_profiles.py \
-            --dir community/profiles \
-            --skip-existence \
-            --verbose || true
-
-      # --- Compare results ---
-      - name: Compare scanner results
-        run: |
-          echo "=== Scanner Comparison ==="
-          echo ""
-          echo "Grype results:"
-          if [ -f /tmp/grype-results.json ]; then
-            grype_count=$(jq '[.matches[]] | length' /tmp/grype-results.json 2>/dev/null || echo "0")
-            echo "  Vulnerabilities found: $grype_count"
-          else
-            echo "  No results file"
-          fi
-          echo ""
-          echo "Trivy results:"
-          if [ -f /tmp/trivy-results.json ]; then
-            trivy_count=$(jq '[.Results[]?.Vulnerabilities[]?] | length' /tmp/trivy-results.json 2>/dev/null || echo "0")
-            echo "  Vulnerabilities found: $trivy_count"
-          else
-            echo "  No results file"
-          fi
-
-  # === Scan Rust binary and dependencies ===
   scan-rust:
+    name: Scan Rust SBOM
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
-      # actions/checkout v6.1.0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Install Rust
-        # dtolnay/rust-toolchain stable branch (pinned 2026-12-30)
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-
-      - name: Install Grype
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Install pinned scanners
+        shell: bash
         run: |
-          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | \
-            sh -s -- -b /usr/local/bin ${{ env.GRYPE_VERSION }}
-
-      - name: Install Trivy
-        run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | \
-            sh -s -- -b /usr/local/bin v${{ env.TRIVY_VERSION }}
-
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/anchore/grype/f28c64817b91de352e6ecc6e90303b644c627b70/install.sh -o "$RUNNER_TEMP/grype-install.sh"
+          bash "$RUNNER_TEMP/grype-install.sh" -b /usr/local/bin v0.124.0
+          curl -fsSL https://raw.githubusercontent.com/aquasecurity/trivy/4443afacf0ed5869ea54462418ba06d9aaecdc0d/contrib/install.sh -o "$RUNNER_TEMP/trivy-install.sh"
+          bash "$RUNNER_TEMP/trivy-install.sh" -b /usr/local/bin v0.77.0
+          curl -fsSL https://raw.githubusercontent.com/anchore/syft/0849d9ac0695f61ecbfa508ae7371db90d35ddea/install.sh -o "$RUNNER_TEMP/syft-install.sh"
+          bash "$RUNNER_TEMP/syft-install.sh" -b /usr/local/bin v1.58.0
+          grype version
+          trivy version
+          syft version
       - name: Build Rust binary
         run: cargo build --release --locked --offline
-
-      - name: Generate SBOM with syft
+      - name: Generate actual SBOM
         run: |
-          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | \
-            sh -s -- -b /usr/local/bin
-          syft /home/runner/work/*/target/release/slim \
-            --output spdx-json=/tmp/sbom.spdx.json \
-            --output cyclonedx-json=/tmp/sbom.cdx.json
-          echo "SBOM generated"
-
-      - name: Grype scan Rust binary
-        run: |
-          grype /home/runner/work/*/target/release/slim \
-            --output json \
-            --file /tmp/grype-binary.json \
-            --fail-on high || true
-          grype /home/runner/work/*/target/release/slim --output table || true
-
-      - name: Trivy scan Rust binary
-        run: |
-          trivy filesystem \
-            --format json \
-            --output /tmp/trivy-binary.json \
-            --severity HIGH,CRITICAL \
-            --exit-code 0 \
-            /home/runner/work/*/target/release/slim || true
-
+          syft scan file:target/release/slim -o spdx-json=/tmp/sbom.spdx.json -o cyclonedx-json=/tmp/sbom.cdx.json
+          test -s /tmp/sbom.cdx.json
       - name: Grype scan SBOM
-        run: |
-          grype sbom:/tmp/sbom.cdx.json \
-            --output json \
-            --file /tmp/grype-sbom.json \
-            --fail-on high || true
-
+        run: grype sbom:/tmp/sbom.cdx.json --output json --file /tmp/grype-sbom.json --fail-on high --only-fixed
       - name: Trivy scan SBOM
-        run: |
-          trivy sbom \
-            --format json \
-            --output /tmp/trivy-sbom.json \
-            --severity HIGH,CRITICAL \
-            --exit-code 0 \
-            /tmp/sbom.cdx.json || true
-
-      - name: Upload scan results
-        # actions/upload-artifact v6.0.0
+        if: success() || failure()
+        run: trivy sbom --format json --output /tmp/trivy-sbom.json --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /tmp/sbom.cdx.json
+      - name: Upload scan evidence even on failure
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: rust-binary-scan
           path: |
-            /tmp/grype-binary.json
-            /tmp/trivy-binary.json
             /tmp/grype-sbom.json
             /tmp/trivy-sbom.json
             /tmp/sbom.spdx.json
             /tmp/sbom.cdx.json
-          retention-days: 30
-
-      - name: Upload SBOM to GitHub Security
-        # actions/upload-artifact v6.0.0
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: sbom
-          path: /tmp/sbom.spdx.json
-          retention-days: 90
-
-  # === Summary and reporting ===
-  report:
-    needs: [scan-profiles, scan-rust]
-    runs-on: ubuntu-24.04
-    if: always()
-    steps:
-      - name: Download all artifacts
-        # actions/download-artifact v7.0.0
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          path: /tmp/scan-results
-          merge-multiple: true
-
-      - name: Generate summary
-        run: |
-          echo "# Security Scan Summary" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "## Scanners Run" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Grype** ${{ env.GRYPE_VERSION }} (Anchore)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Trivy** ${{ env.TRIVY_VERSION }} (Aqua Security)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **OSV.dev** (Google) via validate_profiles.py" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "## Scan Targets" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Community profile packages" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Rust binary + dependencies" >> "$GITHUB_STEP_SUMMARY"
-          echo "- SBOM (SPDX + CycloneDX)" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "## Results" >> "$GITHUB_STEP_SUMMARY"
-          echo "See uploaded artifacts for detailed JSON results." >> "$GITHUB_STEP_SUMMARY"
+          retention-days: 14
+          if-no-files-found: warn

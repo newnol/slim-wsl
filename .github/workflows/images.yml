@@ -50,54 +50,56 @@ jobs:
         run: |
           python3 package.py
           sudo bash tests/smoke.sh dist/*.wsl "$EDITION"
-      - name: Install security scanners
+      - name: Install pinned scanners
+        shell: bash
         run: |
-          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | \
-            sh -s -- -b /usr/local/bin v0.80.1
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | \
-            sh -s -- -b /usr/local/bin v0.58.1
-          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | \
-            sh -s -- -b /usr/local/bin
-      - name: Generate SBOM from WSL image
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/anchore/grype/f28c64817b91de352e6ecc6e90303b644c627b70/install.sh -o "$RUNNER_TEMP/grype-install.sh"
+          bash "$RUNNER_TEMP/grype-install.sh" -b /usr/local/bin v0.124.0
+          curl -fsSL https://raw.githubusercontent.com/aquasecurity/trivy/4443afacf0ed5869ea54462418ba06d9aaecdc0d/contrib/install.sh -o "$RUNNER_TEMP/trivy-install.sh"
+          bash "$RUNNER_TEMP/trivy-install.sh" -b /usr/local/bin v0.77.0
+          curl -fsSL https://raw.githubusercontent.com/anchore/syft/0849d9ac0695f61ecbfa508ae7371db90d35ddea/install.sh -o "$RUNNER_TEMP/syft-install.sh"
+          bash "$RUNNER_TEMP/syft-install.sh" -b /usr/local/bin v1.58.0
+          grype version
+          trivy version
+          syft version
+      - name: Generate SBOM of actual WSL rootfs
+        shell: bash
         run: |
-          # Extract the WSL image (tar archive) and generate SBOM
+          set -euo pipefail
+          shopt -s nullglob
+          images=(dist/*.wsl)
+          test "${#images[@]}" = 1
           mkdir -p /tmp/wsl-rootfs
-          tar -xf dist/*.wsl -C /tmp/wsl-rootfs
-          # Find the rootfs tar inside
-          rootfs=$(find /tmp/wsl-rootfs -name '*.tar' -o -name 'rootfs*' | head -1)
-          if [ -n "$rootfs" ]; then
-            mkdir -p /tmp/rootfs-extracted
-            tar -xf "$rootfs" -C /tmp/rootfs-extracted
-            syft dir:/tmp/rootfs-extracted \
-              --output spdx-json=/tmp/sbom-${{ matrix.edition }}.spdx.json \
-              --output cyclonedx-json=/tmp/sbom-${{ matrix.edition }}.cdx.json
+          # The .wsl is itself a root filesystem tar, not a nested rootfs archive.
+          # Only extract regular package metadata and executable, never device files or links.
+          python3 - "${images[0]}" /tmp/wsl-rootfs <<'PY'
+          import pathlib, sys, tarfile
+          image, dest = sys.argv[1], pathlib.Path(sys.argv[2])
+          wanted = {'var/lib/dpkg/status', 'etc/os-release', 'usr/lib/os-release', 'usr/local/bin/slim'}
+          with tarfile.open(image, 'r:*') as archive:
+              for member in archive:
+                  name = member.name.removeprefix('./')
+                  if name in wanted and member.isfile():
+                      target = dest / name
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      target.write_bytes(archive.extractfile(member).read())
+          PY
+          test -s /tmp/wsl-rootfs/var/lib/dpkg/status
+          test -s /tmp/wsl-rootfs/usr/local/bin/slim
+          if [[ ! -e /tmp/wsl-rootfs/etc/os-release ]]; then
+            test -s /tmp/wsl-rootfs/usr/lib/os-release
+            cp /tmp/wsl-rootfs/usr/lib/os-release /tmp/wsl-rootfs/etc/os-release
           fi
-      - name: Grype scan WSL image
-        run: |
-          if [ -d /tmp/rootfs-extracted ]; then
-            grype dir:/tmp/rootfs-extracted \
-              --output json \
-              --file /tmp/grype-${{ matrix.edition }}.json \
-              --fail-on high || true
-            echo "=== Grype Summary (${{ matrix.edition }}) ==="
-            grype dir:/tmp/rootfs-extracted --output table || true
-          fi
-      - name: Trivy scan WSL image
-        run: |
-          if [ -d /tmp/rootfs-extracted ]; then
-            trivy filesystem \
-              --format json \
-              --output /tmp/trivy-${{ matrix.edition }}.json \
-              --severity HIGH,CRITICAL \
-              --exit-code 0 \
-              /tmp/rootfs-extracted || true
-            echo "=== Trivy Summary (${{ matrix.edition }}) ==="
-            trivy filesystem \
-              --format table \
-              --severity HIGH,CRITICAL \
-              /tmp/rootfs-extracted || true
-          fi
+          syft scan dir:/tmp/wsl-rootfs -o spdx-json=/tmp/sbom-image.spdx.json -o cyclonedx-json=/tmp/sbom-image.cdx.json
+          jq -e 'any(.components[]?; (.purl // "") | startswith("pkg:deb/"))' /tmp/sbom-image.cdx.json >/dev/null
+      - name: Grype scan installed packages
+        run: grype sbom:/tmp/sbom-image.cdx.json --output json --file /tmp/grype-image.json --fail-on high --only-fixed
+      - name: Trivy scan installed packages
+        if: success() || failure()
+        run: trivy sbom --format json --output /tmp/trivy-image.json --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /tmp/sbom-image.cdx.json
       - name: Upload security scan results
+        if: always()
         # actions/upload-artifact v6.0.0
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -106,12 +108,12 @@ jobs:
             /tmp/grype-*.json
             /tmp/trivy-*.json
             /tmp/sbom-*.json
-          retention-days: 30
-          if-no-files-found: ignore
+          retention-days: 14
+          if-no-files-found: warn
       # actions/upload-artifact v6.0.0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ${{ matrix.edition }}-${{ matrix.runner }}
+          name: wsl-${{ matrix.edition }}-${{ matrix.runner }}
           path: dist/*
           retention-days: 5
           if-no-files-found: error
@@ -125,6 +127,7 @@ jobs:
       # actions/download-artifact v7.0.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          pattern: wsl-*
           path: dist
           merge-multiple: true
       - name: Publish complete releases only
